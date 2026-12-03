@@ -1,0 +1,87 @@
+"""Solana Perps Radar — entry point.
+
+    python main.py            run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
+    python main.py --once     one refresh, print the overview and per-venue counts, then exit (no Telegram)
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+
+from solperp.config import Settings
+from solperp.hyperliquid import HyperliquidFeed
+from solperp.phoenix import PhoenixFeed
+from solperp.service import Radar
+from solperp.store import Store
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger("main")
+
+
+def make_radar(s: Settings) -> Radar:
+    from solperp.cexfeed import CexFeed
+
+    others = [CexFeed(x, s.cex_min_vol_usd) for x in s.cex_exchanges]
+    if s.hyperliquid:
+        others.append(HyperliquidFeed())
+    return Radar(PhoenixFeed(), others, s)
+
+
+async def once():
+    from solperp import fmt
+
+    s = Settings()
+    radar = make_radar(s)
+    try:
+        snap = await radar.refresh()
+        print(f"refresh {snap.seconds:.1f}s · counts {snap.counts} · errors {snap.errors}\n")
+        print("Unit check — funding per 8h on every venue (BTC/ETH/SOL should sit near +0.01%/8h on most venues):")
+        bad = 0
+        for key in ("BTC", "ETH", "SOL"):
+            row = [f"{q.venue} {fmt.f8(q.funding_8h, q.funding_assumed)}" for q in snap.quotes if q.key == key]
+            print(f"  {key}: " + " · ".join(row))
+        for q in snap.quotes:
+            if q.funding_8h is not None and abs(q.funding_8h) > 0.005:          # >0.5 %/8h: almost surely a unit bug
+                bad += 1
+                print(f"  ⚠️ suspicious funding {q.venue} {q.symbol} {fmt.f8(q.funding_8h)}")
+        matched = sum(1 for g in snap.gaps if g.refs)
+        print(f"\nPhoenix markets matched to at least one other venue: {matched}/{len(snap.gaps)}")
+        print("RESULT:", "PASS" if snap.counts.get("phoenix") and matched and not bad else "CHECK THE LINES ABOVE")
+        print("\n" + fmt.overview(snap))
+    finally:
+        await radar.close()
+
+
+def run_bot():
+    from solperp.bot import build_app, push_alerts
+
+    s = Settings()
+    if not s.telegram_token:
+        sys.exit("TELEGRAM_BOT_TOKEN is missing in .env")
+    radar, store = make_radar(s), Store(s.db_path)
+
+    async def post_init(application):
+        async def on_refresh(snap):
+            n = await push_alerts(application, s, store, snap)
+            if n:
+                log.info("sent %d alert(s)", n)
+
+        application.bot_data["radar_task"] = asyncio.create_task(radar.run(on_refresh))
+
+    async def post_shutdown(application):
+        t = application.bot_data.get("radar_task")
+        if t:
+            t.cancel()
+        await radar.close()
+
+    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown)
+    app.run_polling(drop_pending_updates=True)
+
+
+if __name__ == "__main__":
+    if "--once" in sys.argv:
+        asyncio.run(once())
+    else:
+        run_bot()
