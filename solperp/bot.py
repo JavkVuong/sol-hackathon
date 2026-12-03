@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from telegram import Update
+from telegram import LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import Forbidden
 from telegram.ext import Application, CommandHandler, ContextTypes
@@ -13,6 +13,7 @@ from .ratelimit import RateLimiter
 from .service import pick_alerts
 
 log = logging.getLogger("bot")
+NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 WARMING = "⏳ First data refresh is still running — try again in a minute."
 
 
@@ -26,7 +27,7 @@ def build_app(settings, radar, store, post_init=None, post_shutdown=None) -> App
     rl = RateLimiter(settings.rate_per_min)
 
     async def send(update: Update, text: str):
-        await update.effective_message.reply_text(text, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+        await update.effective_message.reply_text(text, parse_mode=ParseMode.HTML, link_preview_options=NO_PREVIEW)
 
     async def gate(update: Update) -> bool:
         chat = update.effective_chat
@@ -130,7 +131,7 @@ async def push_alerts(app: Application, settings, store, snap) -> int:
         store.log_alert(g.key, kind, text)
         for chat_id in targets:
             try:
-                await app.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+                await app.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, link_preview_options=NO_PREVIEW)
             except Forbidden:                                   # user blocked the bot
                 store.unsubscribe(chat_id)
             except Exception as e:
