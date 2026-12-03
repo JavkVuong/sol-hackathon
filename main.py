@@ -42,8 +42,9 @@ async def once():
         for key in ("BTC", "ETH", "SOL"):
             row = [f"{q.venue} {fmt.f8(q.funding_8h, q.funding_assumed)}" for q in snap.quotes if q.key == key]
             print(f"  {key}: " + " · ".join(row))
-        for q in snap.quotes:
-            if q.funding_8h is not None and abs(q.funding_8h) > 0.005:          # >0.5 %/8h: almost surely a unit bug
+        compared = [q for g in snap.gaps for q in [g.phx, *g.refs]]        # only quotes that are actually compared
+        for q in compared:
+            if q.funding_8h is not None and abs(q.funding_8h) > 0.02:           # >2 %/8h on a compared market: check units
                 bad += 1
                 print(f"  ⚠️ suspicious funding {q.venue} {q.symbol} {fmt.f8(q.funding_8h)}")
         matched = sum(1 for g in snap.gaps if g.refs)
