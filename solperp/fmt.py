@@ -235,7 +235,8 @@ ABOUT = """<b>How it works</b>
 • Every 5 min it records the gaps and paper-trades the ones its rules accept as a hedged pair (short the leg that
   pays more funding, long the other, same notional), charging taker fees and slippage on every fill.
 • Every closed loser gets tags (spike entry, gap flipped, fees not covered, basis loss, after hours…). Every 12h it
-  tries fixes for the costliest tag and keeps one only if replaying the recorded history with it earns more, in both
-  halves of the history. Paper only: nothing is ever sent to an exchange.
+  tries fixes for its costliest mistakes and keeps a change only if replaying the recorded history with it earns
+  more, in both halves of the history (at most two changes per review, and a change that stops paying is undone).
+  Paper only: nothing is ever sent to an exchange.
 
 Source (all rights reserved): github.com/JavkVuong/sol-hackathon"""

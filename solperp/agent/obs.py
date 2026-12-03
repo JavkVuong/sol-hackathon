@@ -3,14 +3,16 @@ from that row for replays, so live trading and replays run the exact same code o
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import sys
+from typing import NamedTuple
 
 DEFAULT_FEE = 0.0005                 # taker fee assumed when a venue does not report one (5 bps)
-MAX_REFS = 4                         # reference venues kept per asset (highest volume first)
+MAX_REFS = 8                         # reference venues kept per asset (highest volume first), plus the one a trade holds
 
 
-@dataclass(frozen=True)
-class Leg:
+# NamedTuples rather than dataclasses: a 7-day replay holds ~100k observations in memory, and tuples take a third of
+# the space.
+class Leg(NamedTuple):
     venue: str
     price: float | None
     funding_8h: float | None
@@ -22,8 +24,7 @@ class Leg:
         return DEFAULT_FEE if self.fee is None else self.fee
 
 
-@dataclass(frozen=True)
-class Obs:
+class Obs(NamedTuple):
     key: str
     symbol: str
     kind: str
@@ -43,9 +44,14 @@ class Obs:
         return next((r for r in self.refs if r.venue == venue), None)
 
     @classmethod
-    def from_gap(cls, g) -> "Obs":
+    def from_gap(cls, g, keep: str | None = None) -> "Obs":
+        """`keep`: the venue an open trade is hedged on, recorded even when it is not among the top MAX_REFS by
+        volume, so the trade can still be marked."""
         q = g.phx
-        refs = tuple(Leg(r.venue, r.price, r.funding_8h, r.taker_fee, bool(r.funding_assumed)) for r in g.refs[:MAX_REFS])
+        picked = list(g.refs[:MAX_REFS])
+        if keep and all(r.venue != keep for r in picked):
+            picked += [r for r in g.refs if r.venue == keep][:1]
+        refs = tuple(Leg(r.venue, r.price, r.funding_8h, r.taker_fee, bool(r.funding_assumed)) for r in picked)
         return cls(key=g.key, symbol=q.symbol, kind=q.kind, status=q.status, liquid=bool(g.liquid),
                    oi_usd=float(q.oi_usd or 0), vol_usd=float(q.vol_usd or 0), gap_8h=g.spread_8h,
                    phx=Leg("phoenix", q.price, q.funding_8h, q.taker_fee), refs=refs)
@@ -58,7 +64,7 @@ class Obs:
     @classmethod
     def from_json(cls, key: str, text: str) -> "Obs":
         d = json.loads(text)
-        return cls(key=key, symbol=d["s"], kind=d["k"], status=d["st"], liquid=bool(d["l"]), oi_usd=d["oi"],
+        return cls(key=_i(key), symbol=_i(d["s"]), kind=_i(d["k"]), status=_i(d["st"]), liquid=bool(d["l"]), oi_usd=d["oi"],
                    vol_usd=d["v"], gap_8h=d["g"], phx=_leg_from(d["p"]), refs=tuple(_leg_from(r) for r in d["r"]))
 
 
@@ -67,7 +73,12 @@ def _leg_row(x: Leg) -> list:
 
 
 def _leg_from(r: list) -> Leg:
-    return Leg(r[0], r[1], r[2], r[3], bool(r[4]))
+    return Leg(_i(r[0]), r[1], r[2], r[3], bool(r[4]))
+
+
+def _i(x):
+    """Share one copy of repeated strings (venue, symbol, kind) across a replay's observations."""
+    return sys.intern(x) if isinstance(x, str) else x
 
 
 def worth_recording(g) -> bool:

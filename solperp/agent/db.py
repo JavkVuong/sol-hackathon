@@ -35,16 +35,16 @@ def connect(path: str) -> sqlite3.Connection:
 def load_samples(path: str, since: float = 0.0, until: float | None = None) -> list[tuple[float, list[Obs]]]:
     """Recorded observations grouped by check time. Opens its own connection so it can run in a worker thread."""
     db = sqlite3.connect(path, timeout=30)
+    out: list[tuple[float, list[Obs]]] = []
     try:
         rows = db.execute("SELECT ts, key, data FROM agent_obs WHERE ts >= ? AND ts <= ? ORDER BY ts, key",
-                          (since, until if until is not None else 9e18)).fetchall()
+                          (since, until if until is not None else 9e18))
+        for ts, key, data in rows:                   # row by row: the JSON text is never all in memory at once
+            if not out or out[-1][0] != ts:
+                out.append((ts, []))
+            out[-1][1].append(Obs.from_json(key, data))
     finally:
         db.close()
-    out: list[tuple[float, list[Obs]]] = []
-    for ts, key, data in rows:
-        if not out or out[-1][0] != ts:
-            out.append((ts, []))
-        out[-1][1].append(Obs.from_json(key, data))
     return out
 
 
