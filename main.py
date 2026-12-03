@@ -2,11 +2,14 @@
 
     python main.py            run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
     python main.py --once     one refresh, print the overview and per-venue counts, then exit (no Telegram)
+    python main.py --agent-report   print the paper agent's trades and lessons from the database (no network)
+    python main.py --agent-sim [DAYS]   run the paper agent on SYNTHETIC data to show how it learns (no network)
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 
 from solperp.config import Settings
@@ -55,6 +58,49 @@ async def once():
         await radar.close()
 
 
+def make_agent(s: Settings):
+    if not s.agent_enabled:
+        return None
+    from solperp.agent.db import AgentDB
+    from solperp.agent.runtime import Agent
+
+    return Agent(s, AgentDB(s.db_path))
+
+
+def agent_report():
+    from solperp.agent import report
+
+    s = Settings()
+    agent = make_agent(s) if os.path.exists(s.db_path) else None
+    if agent is None:
+        sys.exit(f"No agent data in {s.db_path} (is AGENT_ENABLED=false, or has the bot not run yet?)")
+    for text in (report.track(agent), report.journal(agent, 15), report.lessons(agent)):
+        print(report.plain(text) + "\n")
+
+
+def agent_sim(days: float):
+    from solperp.agent import report
+    from solperp.agent.critic import post_mortem
+    from solperp.agent.sim import START_TS, simulate
+    from solperp.fmt import money
+
+    print(f"SYNTHETIC DATA: {days:g} days of made-up Phoenix vs CEX funding gaps, to show how the agent learns.\n"
+          "These numbers say nothing about real returns.\n")
+    agent, static = simulate(days)
+    closed = agent.db.closed_trades()
+    for text in (report.track(agent), report.journal(agent, 6), report.lessons(agent, now=agent.last_sample_ts)):
+        print(report.plain(text) + "\n")
+    print("=" * 72)
+    by_day: dict[int, list] = {}
+    for t in closed:
+        by_day.setdefault(int((t.opened_ts - START_TS) // 86400), []).append(t.net)
+    print("Net P&L by day of entry (learning agent): " +
+          " · ".join(f"day {d + 1} {money(sum(v))} ({len(v)} trades)" for d, v in sorted(by_day.items())))
+    pm = post_mortem(closed)
+    print(f"Learning agent: {pm.n} trades, {pm.wins} won, net {money(pm.net)}")
+    print(f"Same start rules, never learning: {static.n} trades, {static.wins} won, net {money(static.net)}")
+
+
 def run_bot():
     from solperp.bot import build_app, push_alerts
 
@@ -62,10 +108,16 @@ def run_bot():
     if not s.telegram_token:
         sys.exit("TELEGRAM_BOT_TOKEN is missing in .env")
     radar, store = make_radar(s), Store(s.db_path)
+    agent = make_agent(s)
 
     async def post_init(application):
         async def on_refresh(snap):
-            n = await push_alerts(application, s, store, snap)
+            if agent is not None:
+                try:
+                    await agent.on_refresh(snap)
+                except Exception:                       # the radar and its alerts keep running whatever happens
+                    log.exception("paper agent failed")
+            n = await push_alerts(application, s, store, snap, agent)
             if n:
                 log.info("sent %d alert(s)", n)
 
@@ -77,12 +129,17 @@ def run_bot():
             t.cancel()
         await radar.close()
 
-    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown)
+    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown, agent=agent)
     app.run_polling(drop_pending_updates=True)
 
 
 if __name__ == "__main__":
     if "--once" in sys.argv:
         asyncio.run(once())
+    elif "--agent-report" in sys.argv:
+        agent_report()
+    elif "--agent-sim" in sys.argv:
+        rest = sys.argv[sys.argv.index("--agent-sim") + 1:]
+        agent_sim(float(rest[0]) if rest and rest[0].replace(".", "", 1).isdigit() else 5)
     else:
         run_bot()

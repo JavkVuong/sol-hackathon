@@ -43,3 +43,11 @@ class Settings:
     alert_cooldown_h: float = field(default_factory=lambda: _f("ALERT_COOLDOWN_H", 6))
     rate_per_min: int = field(default_factory=lambda: int(_f("RATE_PER_MIN", 8)))
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", "solperp.db"))
+    # paper-trading agent (solperp/agent): records gaps, paper-trades them, learns from its losing trades
+    agent_enabled: bool = field(default_factory=lambda: os.getenv("AGENT_ENABLED", "true").lower() != "false")
+    paper_notional_usd: float = field(default_factory=lambda: _f("PAPER_NOTIONAL_USD", 1000))
+    paper_slippage_bps: float = field(default_factory=lambda: _f("PAPER_SLIPPAGE_BPS", 3))
+    agent_sample_s: float = field(default_factory=lambda: _f("AGENT_SAMPLE_S", 300))
+    agent_review_h: float = field(default_factory=lambda: _f("AGENT_REVIEW_H", 12))
+    agent_max_open: int = field(default_factory=lambda: int(_f("AGENT_MAX_OPEN", 10)))
+    history_keep_days: float = field(default_factory=lambda: _f("HISTORY_KEEP_DAYS", 14))
