@@ -22,7 +22,10 @@ where these traders already are.
 | `/perp SOL` | One asset on every venue: price, funding per 8h and APR, open interest, volume, gap vs CEX median, the widest venue pair and the **fee-aware break-even time** |
 | `/spreads` | Ranked funding gaps (widest pair per asset) with who pays whom and how many hours of funding pay back round-trip taker fees |
 | `/tradfi` | Stocks, commodities and FX perps on Solana, with market-hours status and the CEX gap where one exists |
-| `/alerts on` | A message when a large, liquid gap opens (de-duplicated, rate-limited) |
+| `/alerts on` | A message when a large, liquid gap opens (de-duplicated, rate-limited), ending with the paper agent's verdict on it |
+| `/track` | The **paper agent**: its open and closed paper trades (hedged funding carry) and P&L after fees and slippage |
+| `/journal` | Its last closed trades, split into funding, price and costs, with why each loser lost |
+| `/lessons` | The rules it changed because of those losses, with the replay evidence for each change |
 
 Example (`/perp SOL`, trimmed, Phoenix and Hyperliquid numbers are live data from 3 Dec 2026):
 
@@ -72,6 +75,44 @@ Widest pair: Phoenix vs Hyperliquid +0.0213%/8h (+23.4% APR)
 
 This is a read-only data tool. No wallets, keys or orders. Nothing here is financial advice.
 
+## Paper agent: would these alerts have paid?
+
+A gap is only worth an alert if someone could collect it after costs. So the bot runs an agent that paper-trades every
+gap its rules accept, keeps a journal, and changes its own rules when the journal shows a losing pattern. Paper only:
+it never touches a wallet, a key or an exchange. Code in `solperp/agent/`.
+
+1. **Records** the market every 5 min: each liquid Phoenix market with a funding gap, plus up to 4 reference venues
+   (price, funding, fee), in SQLite. Every lesson is tested on this recorded history.
+2. **Paper-trades** a hedged carry: short the leg that pays more funding, long the one that pays less, $1,000 each,
+   hedged on the venue that pays the most to the other side. It starts by taking every gap the alerts would flag.
+3. **Books honest P&L**: taker fees on all 4 fills plus 3 bps slippage per fill, funding accrued from the published
+   rates between checks, and the price P&L of both legs with quantities fixed at entry. It exits when the collected gap
+   closes or flips, after 72h, or at a −1% stop.
+4. **Post-mortem**: every loser is tagged `SPIKE_ENTRY`, `GAP_FLIPPED`, `FEES_NOT_COVERED`, `BASIS_LOSS`, `AFTER_HOURS`,
+   `GAVE_BACK` and/or `THIN_MARKET`.
+5. **Learns, behind a gate.** Every 12h it replays its current rules over the recorded history (up to 7 days), ranks the
+   tags by money lost and, for tags seen on at least 3 losers, tries fixes from a fixed catalogue: `SPIKE_ENTRY` → the
+   gap must hold one more check; `FEES_NOT_COVERED` → only gaps whose costs pay back faster than the median failed
+   trade's; `AFTER_HOURS` → skip stock perps while their market is closed; and so on. A fix is kept only if, on the
+   same history, it earns at least one round trip of costs more than the current rules, is **not worse in either half**
+   of the history, and keeps at least 40% of the trades. At most 2 changes per review, every rule stays inside hard
+   bounds, and an old lesson is undone when undoing it passes the same gate.
+6. **Explains itself**: each funding alert ends with the agent's verdict ("opened paper trade #12", or why it skips),
+   and `/lessons` lists every change with its evidence.
+
+Live trading and replays run the same code on the same stored numbers; a test checks that the live journal equals a
+replay of its own history.
+
+**Try it offline** (no network, about 5 s): `python main.py --agent-sim` runs the agent on a **synthetic** market made
+up to exercise the mechanism (one-check spikes, slowly decaying gaps, after-hours stock perps drifting from their
+reference). On the default 5 synthetic days it found four rules: costs must pay back within ~11h (it started at 10
+days), the gap must hold 2 checks, skip after-hours stock perps, and a tighter stop. Net P&L by day of entry went from
+−$61.78 on day 1 to +$3.09 and −$5.32 on days 4 and 5; over the 5 days it lost $175 on 50 trades, where the same
+starting rules without learning lost $526 on 124. These are synthetic numbers that say nothing about real returns; what
+they show is that, after costs, most gaps are not worth trading, and the agent learns which ones to leave alone. Real
+results build up in `/track` from the moment the bot runs, and `python main.py --agent-report` prints them on the
+server.
+
 ## What is new (hackathon work) vs pre-existing
 
 | Built **before** the hackathon (imported unchanged, commit `9cc157e`) | Built **during** the hackathon (from 3 Dec 2026) |
@@ -82,6 +123,7 @@ This is a read-only data tool. No wallets, keys or orders. Nothing here is finan
 | | `solperp/compare.py` — cross-venue gaps, price sanity check, fee-aware break-even, flags |
 | | `solperp/fmt.py`, `solperp/bot.py` — English public Telegram bot, alerts, rate limiting |
 | | `solperp/service.py`, `store.py`, `ratelimit.py`, `main.py`, tests, deployment |
+| | `solperp/agent/` — paper-trading agent: recorded history, hedged paper trades, post-mortem tags, replay-gated learning, `/track` `/journal` `/lessons` |
 
 The pre-existing code comes from the author's private Telegram signal bot (v5.9.3, last change 18 Nov 2026), which had
 no Solana venue at all. See `legacy/__init__.py` and the first commit message.
@@ -94,7 +136,9 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # put your bot token from @BotFather in TELEGRAM_BOT_TOKEN
 python main.py --once           # one refresh: per-venue counts, unit check, overview -> must end with "RESULT: PASS"
-python main.py                  # start the bot
+python main.py --agent-sim      # the paper agent on 5 days of SYNTHETIC data, no network (shows how it learns)
+python main.py                  # start the bot (radar + paper agent; AGENT_ENABLED=false for the radar alone)
+python main.py --agent-report   # later, on the server: the agent's trades and lessons so far
 ```
 
 Tests (offline, no API keys or network): `pip install pytest && python -m pytest -q`
@@ -117,6 +161,10 @@ journalctl -u solperp -f
   current gap holds, so read it as "how fast must this pay", not as expected profit.
 - CEX open interest is not fetched in bulk (too many calls), so CEX rows show volume instead.
 - Phoenix markets with little open interest are listed but not ranked or alerted (`MIN_OI_USD`, `MIN_VOL_USD`).
+- The paper agent is an estimate of what the alerts were worth, not a backtest of real fills: funding is accrued from
+  the published current rates (Phoenix settles hourly, most CEXs every 8h), fills are at the observed price plus a
+  fixed slippage, with no order-book depth or latency. Its lessons come from at most 7 days of recorded history, and
+  with few trades the gate rejects most changes, by design.
 
 ## Data sources
 

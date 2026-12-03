@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from telegram import LinkPreviewOptions, Update
 from telegram.constants import ParseMode
@@ -9,15 +10,17 @@ from telegram.error import Forbidden
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from . import fmt
+from .agent import report as agent_report
 from .ratelimit import RateLimiter
 from .service import pick_alerts
 
 log = logging.getLogger("bot")
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 WARMING = "⏳ First data refresh is still running — try again in a minute."
+AGENT_OFF = "The paper agent is switched off on this bot (AGENT_ENABLED=false)."
 
 
-def build_app(settings, radar, store, post_init=None, post_shutdown=None) -> Application:
+def build_app(settings, radar, store, post_init=None, post_shutdown=None, agent=None) -> Application:
     b = Application.builder().token(settings.telegram_token)
     if post_init is not None:
         b = b.post_init(post_init)
@@ -109,16 +112,47 @@ def build_app(settings, radar, store, post_init=None, post_shutdown=None) -> App
             return
         venues = " · ".join(f"{fmt.esc(k)} {v}" for k, v in s.counts.items())
         errs = "\n".join(f"• {fmt.esc(k)}: {fmt.esc(v)}" for k, v in s.errors.items()) or "none"
+        extra = ""
+        if agent:
+            lo, hi, n = agent.db.history_span()
+            span = f"{(hi - lo) / 3600:.1f}h" if lo else "none yet"
+            extra = (f"\nAgent: rules v{agent.version} · {len(agent.book.open)} open · history {n} checks ({span})"
+                     f" · last check {fmt.ago(agent.last_sample_ts) if agent.last_sample_ts else 'never'}")
         await send(update, f"Updated {fmt.ago(s.ts)} in {s.seconds:.1f}s\nQuotes: {venues}\nGaps: {len(s.gaps)} · "
-                           f"subscribers {len(store.subscribers())}\nVenue errors:\n{errs}")
+                           f"subscribers {len(store.subscribers())}{extra}\nVenue errors:\n{errs}")
+
+    async def track(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if await gate(update):
+            await send(update, agent_report.track(agent) if agent else AGENT_OFF)
+
+    async def journal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not await gate(update):
+            return
+        n = 8
+        if context.args and context.args[0].isdigit():
+            n = max(1, min(15, int(context.args[0])))
+        await send(update, agent_report.journal(agent, n) if agent else AGENT_OFF)
+
+    async def lessons(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if await gate(update):
+            await send(update, agent_report.lessons(agent) if agent else AGENT_OFF)
+
+    async def review(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Owner only: run a learning review now instead of waiting for the next scheduled one."""
+        if not settings.owner_chat_id or str(update.effective_chat.id) != str(settings.owner_chat_id) or not agent:
+            return
+        await send(update, "🧠 Replaying the recorded history with candidate fixes…")
+        r = await agent.review_async(time.time())
+        await send(update, agent_report.review_summary(r) + "\n\n" + agent_report.lessons(agent))
 
     for name, fn in [("start", help_), ("help", help_), ("about", about), ("solperp", solperp), ("perp", perp),
-                     ("spreads", spreads), ("tradfi", tradfi), ("alerts", alerts), ("status", status)]:
+                     ("spreads", spreads), ("tradfi", tradfi), ("alerts", alerts), ("status", status),
+                     ("track", track), ("journal", journal), ("lessons", lessons), ("review", review)]:
         app.add_handler(CommandHandler(name, fn))
     return app
 
 
-async def push_alerts(app: Application, settings, store, snap) -> int:
+async def push_alerts(app: Application, settings, store, snap, agent=None) -> int:
     """Send new alerts to subscribers (and the optional public channel). Returns how many alerts went out."""
     picks = pick_alerts(snap, store, settings.alert_max_per_cycle, settings.alert_cooldown_h)
     if not picks:
@@ -127,7 +161,13 @@ async def push_alerts(app: Application, settings, store, snap) -> int:
     if settings.alert_chat_id:
         targets.append(settings.alert_chat_id)
     for g, kind in picks:
-        text = fmt.alert(g, kind)
+        verdict = ""
+        if agent is not None and kind == "FUNDING":
+            try:
+                verdict = agent.verdict(g)
+            except Exception as e:                              # the alert matters more than the agent's note
+                log.warning("agent verdict failed for %s: %s", g.key, e)
+        text = fmt.alert(g, kind, verdict)
         store.log_alert(g.key, kind, text)
         for chat_id in targets:
             try:

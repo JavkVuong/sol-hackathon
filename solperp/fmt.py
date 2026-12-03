@@ -64,6 +64,13 @@ def hours(h) -> str:
     return "over 60 days"
 
 
+def money(x) -> str:
+    """Signed USD with cents, for P&L: +$2.91 / −$0.40."""
+    if x is None:
+        return "n/a"
+    return f"{'+' if x >= 0 else '−'}${abs(x):,.2f}"
+
+
 def bps(x) -> str:
     return "n/a" if x is None else f"{x * 1e4:.1f} bps"
 
@@ -186,7 +193,7 @@ def tradfi(snap, n: int = 12) -> str:
     return "\n".join(lines)
 
 
-def alert(g: Gap, kind: str) -> str:
+def alert(g: Gap, kind: str, extra: str = "") -> str:
     if kind == "FUNDING":
         head = (f"🚨 <b>{esc(g.phx.symbol)}</b> funding gap {f8(g.spread_8h)} ({apr(g.spread_apr)})\n"
                 f"Phoenix {f8(g.phx.funding_8h)} vs CEX median {f8(g.ref_funding_8h)}")
@@ -195,7 +202,8 @@ def alert(g: Gap, kind: str) -> str:
                      f"break-even {hours(g.breakeven_h)}")
     else:
         head = f"🚨 <b>{esc(g.phx.symbol)}</b> price gap {pct(g.basis, 2)} between Phoenix and CEX median"
-    return head + f"\nOI {usd(g.phx.oi_usd)} · vol {usd(g.phx.vol_usd)} · /perp {esc(g.phx.symbol)}\n{DISCLAIMER}"
+    extra = f"\n{extra}" if extra else ""
+    return head + f"\nOI {usd(g.phx.oi_usd)} · vol {usd(g.phx.vol_usd)} · /perp {esc(g.phx.symbol)}{extra}\n{DISCLAIMER}"
 
 
 HELP = """🛰 <b>Solana Perps Radar</b>
@@ -206,9 +214,12 @@ Compares perpetual futures on <b>Phoenix</b> (Solana) with Binance, Bybit, OKX, 
 /spreads — funding gaps with fee-aware break-even time
 /tradfi — stocks, commodities and FX perps on Solana
 /alerts on|off — get a message when a large gap opens
+/track — the paper agent's open and closed paper trades, P&amp;L after fees
+/journal — its last closed trades and why the losers lost
+/lessons — the rules it changed, with the replay evidence
 /about — data sources and method
 
-Read-only market data. No wallets, no keys, no trading."""
+Read-only market data. No wallets, no keys, no real trading: the agent trades on paper only."""
 
 ABOUT = """<b>How it works</b>
 • Phoenix stats from the public Phoenix API (perp-api.phoenix.trade), refreshed every ~90 s.
@@ -218,5 +229,13 @@ ABOUT = """<b>How it works</b>
 • A venue only counts as the same asset when its price is within 5% of Phoenix (same ticker ≠ same coin).
 • Break-even = round-trip taker fees on both venues ÷ the current funding gap per hour. Funding moves, so treat it as
   an upper bound on how fast a gap must close to be worth anything.
+
+
+<b>Paper agent</b>
+• Every 5 min it records the gaps and paper-trades the ones its rules accept as a hedged pair (short the leg that
+  pays more funding, long the other, same notional), charging taker fees and slippage on every fill.
+• Every closed loser gets tags (spike entry, gap flipped, fees not covered, basis loss, after hours…). Every 12h it
+  tries fixes for the costliest tag and keeps one only if replaying the recorded history with it earns more, in both
+  halves of the history. Paper only: nothing is ever sent to an exchange.
 
 Source (all rights reserved): github.com/JavkVuong/sol-hackathon"""
