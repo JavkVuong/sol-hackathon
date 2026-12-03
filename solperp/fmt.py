@@ -173,7 +173,8 @@ def tradfi(snap, n: int = 12) -> str:
     gs = [g for g in snap.gaps if g.phx.kind != "crypto"]
     gs.sort(key=lambda g: -(g.phx.oi_usd or 0))
     lines = [f"🏛 <b>Stocks, commodities & FX on Solana (Phoenix)</b> · updated {ago(snap.ts)}",
-             "Sorted by open interest. Gap = Phoenix funding minus CEX median.", ""]
+             "Sorted by open interest. Gap = Phoenix funding minus CEX median.",
+             "Many CEX stock perps charge 0% funding, so for stocks the gap is mostly Phoenix's own funding.", ""]
     if not gs:
         lines.append("No non-crypto markets in the latest snapshot.")
     for g in gs[:n]:
@@ -198,7 +199,7 @@ def alert(g: Gap, kind: str) -> str:
 
 
 HELP = """🛰 <b>Solana Perps Radar</b>
-Compares perpetual futures on <b>Phoenix</b> (Solana) with Binance, Bybit, OKX, Bitget, Gate and Hyperliquid.
+Compares perpetual futures on <b>Phoenix</b> (Solana) with Binance, Bybit, OKX, Bitget and Hyperliquid.
 
 /solperp — overview: biggest funding and price gaps
 /perp &lt;SYMBOL&gt; — one asset on every venue (e.g. /perp SOL, /perp NVDA, /perp GOLD)

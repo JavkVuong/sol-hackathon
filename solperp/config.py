@@ -30,7 +30,7 @@ class Settings:
     telegram_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_BOT_TOKEN", ""))
     owner_chat_id: str = field(default_factory=lambda: os.getenv("OWNER_CHAT_ID", ""))
     alert_chat_id: str = field(default_factory=lambda: os.getenv("ALERT_CHAT_ID", ""))   # optional public channel
-    cex_exchanges: list = field(default_factory=lambda: _list("CEX_EXCHANGES", "binanceusdm,bybit,okx,bitget,gate"))
+    cex_exchanges: list = field(default_factory=lambda: _list("CEX_EXCHANGES", "binanceusdm,bybit,okx,bitget"))
     hyperliquid: bool = field(default_factory=lambda: os.getenv("HYPERLIQUID_ENABLED", "true").lower() != "false")
     refresh_s: float = field(default_factory=lambda: _f("REFRESH_S", 90))
     venue_timeout_s: float = field(default_factory=lambda: _f("VENUE_TIMEOUT_S", 45))

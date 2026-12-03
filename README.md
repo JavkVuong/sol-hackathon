@@ -1,7 +1,7 @@
 # Solana Perps Radar
 
 A Telegram bot that puts **Phoenix**, the Solana-native perpetual futures exchange, side by side with Binance, Bybit,
-OKX, Bitget, Gate and Hyperliquid — and tells you, in plain numbers, where Solana perps are priced or funded
+OKX, Bitget and Hyperliquid (Gate optional) — and tells you, in plain numbers, where Solana perps are priced or funded
 differently and whether the gap is big enough to matter **after fees**.
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (1–8 Dec 2026).
@@ -61,6 +61,14 @@ Widest pair: Phoenix vs Hyperliquid +0.0213%/8h (+23.4% APR)
 - **Risk is shown, not hidden**: open interest and volume next to every gap, a liquidity filter for rankings and alerts,
   explicit warnings for thin markets, hourly funding flips and stock perps trading outside market hours, and "≈" when a
   venue did not report its funding interval (8h assumed).
+
+**Live check, 3 Dec 2026 ~04:00 UTC** (same method run against the raw public APIs):
+- BTC funding per 8h on every venue: Phoenix +0.0101% · Hyperliquid +0.0100% · Bybit +0.0094% · Binance +0.0060% ·
+  Bitget +0.0060% · OKX +0.0053% — same order of magnitude everywhere, so the unit conversions line up.
+- 105 of Phoenix's 115 markets matched at least one other venue (51 crypto, the rest stocks/commodities); 40 of them
+  pass the liquidity filter; 6 had a funding gap of at least 0.03%/8h at that moment (e.g. JTO −0.069%/8h on Phoenix vs
+  +0.010% CEX median; NVDA +0.026%/8h vs ~0% on CEX stock perps).
+- Unmatched: FX pairs, WTI oil, and Solana-only tokens (ORE, PEARL, METADAO…) that no CEX lists.
 
 This is a read-only data tool. No wallets, keys or orders. Nothing here is financial advice.
 
