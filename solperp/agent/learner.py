@@ -144,7 +144,9 @@ def review(ts: float, samples, policy: Policy, lessons: list[dict], cfg: LearnCo
             res.entries.append(_entry("reverted", e["param"], e["new"], e["old"], base, r, why, reverts=e["id"]))
             cur, base = back, r
 
-    # 2) fixes for the most expensive mistakes
+    # 2) fixes for the most expensive mistakes (judged on the rules as they stand after any rollback)
+    if res.entries:
+        pm = post_mortem(base.trades)
     if base.n < cfg.min_trades:
         res.skipped = f"only {base.n} trades in the replayed history, a fix needs {cfg.min_trades}"
         res.after = cur

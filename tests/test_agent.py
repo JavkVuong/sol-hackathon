@@ -249,3 +249,74 @@ def test_reports_and_alert_verdicts_render(tmp_path):
 def test_learn_config_defaults_are_conservative():
     c = LearnConfig()
     assert c.max_changes <= 2 and c.min_evidence >= 3 and 0 < c.keep_trades < 1
+
+
+# ---------------------------------------------------------------- fixes from the QA pass
+def fake_gap(key="JTO", gap=0.0008, n_refs=10, payer=None):
+    """A radar Gap stand-in with `n_refs` reference venues, highest volume first. Only venue number `payer` (default:
+    the last, lowest volume) pays the side opposite Phoenix; the others match Phoenix's funding."""
+    payer = n_refs - 1 if payer is None else payer
+    from types import SimpleNamespace as NS
+    phx = NS(symbol=key, kind="crypto", status="active", oi_usd=5e5, vol_usd=5e5, price=2.0, funding_8h=0.0001 + gap,
+             taker_fee=0.00035)
+    refs = [NS(venue=f"v{i}", price=2.0, funding_8h=0.0001 + (0 if i == payer else gap),
+               taker_fee=0.0005, funding_assumed=False) for i in range(n_refs)]
+    return NS(key=key, phx=phx, refs=refs, liquid=True, spread_8h=gap)
+
+
+def test_all_default_venues_are_recorded_and_a_held_venue_is_never_dropped():
+    g = fake_gap(n_refs=5)                                       # 4 CEXs + Hyperliquid, the default setup
+    assert len(Obs.from_gap(g).refs) == 5
+    g = fake_gap(n_refs=10)
+    assert "v9" not in [r.venue for r in Obs.from_gap(g).refs]
+    assert Obs.from_gap(g, keep="v9").ref("v9") is not None
+
+
+def test_a_trade_hedged_on_a_low_volume_venue_keeps_being_marked(tmp_path):
+    s = SimSettings()
+    agent = Agent(s, AgentDB(str(tmp_path / "k.db")), now=T0)
+    g = fake_gap(n_refs=10)
+    o = Obs.from_gap(g, keep="v9")                               # the one venue paying the other side
+    sig = signal(o, agent.policy)
+    assert sig.ok and sig.ref.venue == "v9"
+    from solperp.agent.paper import open_trade
+    agent.book.open["JTO"] = open_trade(1, T0, o, sig, agent.policy, None, 0)
+    for i in range(1, 13):                                       # one hour of checks
+        agent.tick(T0 + i * 300, [g])
+    t = agent.book.open.get("JTO")
+    assert t is not None and t.checks == 12 and t.missing_since is None
+
+
+def test_streaks_do_not_span_a_hole_in_the_data():
+    book = PaperBook(Policy(confirm_n=2))
+    book.step(T0, [ob(gap=0.0009)])
+    book.step(T0 + 2 * H, [ob(gap=0.0009)])                      # bot was down for 2h: this is check 1 again
+    assert not book.open
+    book.step(T0 + 2 * H + 300, [ob(gap=0.0009)])
+    assert "JTO" in book.open
+
+
+def test_restart_remembers_recent_closes_for_the_reentry_wait(tmp_path):
+    path = str(tmp_path / "w.db")
+    agent = Agent(SimSettings(), AgentDB(path), now=T0)
+    agent.book.step(T0, [ob()])
+    agent.book.step(T0 + 300, [ob(gap=0.00001)])                 # gap closed: trade closes
+    t = agent.book.closed[0]
+    agent.db.save_trade(t)
+    agent.db.set_meta("last_sample_ts", T0 + 300)
+    again = Agent(SimSettings(), AgentDB(path))
+    assert again.book.last_close["JTO"] == t.closed_ts
+    assert "waits" in again.verdict(fake_gap(n_refs=2, payer=0), now=T0 + 600)
+    again.book.step(T0 + 600, [ob()])
+    assert not again.book.open                                   # still inside the 1h wait
+
+
+def test_agent_report_does_not_create_agent_history(tmp_path, monkeypatch, capsys):
+    import main
+    from solperp.store import Store
+    path = str(tmp_path / "radar-only.db")
+    Store(path)                                                  # the radar has run, the agent never has
+    monkeypatch.setenv("DB_PATH", path)
+    with pytest.raises(SystemExit):
+        main.agent_report()
+    assert AgentDB(path).latest_policy() is None

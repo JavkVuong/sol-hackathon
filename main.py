@@ -70,10 +70,14 @@ def make_agent(s: Settings):
 def agent_report():
     from solperp.agent import report
 
+    from solperp.agent.db import AgentDB
+    from solperp.agent.runtime import Agent
+
     s = Settings()
-    agent = make_agent(s) if os.path.exists(s.db_path) else None
-    if agent is None:
+    db = AgentDB(s.db_path) if os.path.exists(s.db_path) else None
+    if db is None or db.latest_policy() is None:       # read-only: never start the agent's history from a report
         sys.exit(f"No agent data in {s.db_path} (is AGENT_ENABLED=false, or has the bot not run yet?)")
+    agent = Agent(s, db)
     for text in (report.track(agent), report.journal(agent, 15), report.lessons(agent)):
         print(report.plain(text) + "\n")
 
