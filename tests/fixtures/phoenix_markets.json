@@ -1,0 +1,296 @@
+[
+ {
+  "symbol": "SPY",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.21450183704344064,
+  "isolatedOnly": false,
+  "commodityMetadata": {
+   "isCommodity": true,
+   "status": "active",
+   "isAfterHours": false
+  },
+  "metadata": {
+   "assetClass": "equities",
+   "coinGeckoId": null,
+   "name": null,
+   "classifications": [
+    "etf",
+    "featured"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 20
+   }
+  ]
+ },
+ {
+  "symbol": "GOLD",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.2137718676767126,
+  "isolatedOnly": true,
+  "commodityMetadata": {
+   "isCommodity": true,
+   "status": "active",
+   "isAfterHours": false
+  },
+  "metadata": {
+   "assetClass": "commodities",
+   "coinGeckoId": "tether-gold",
+   "name": "Gold"
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 25
+   }
+  ]
+ },
+ {
+  "symbol": "NVDA",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.21623397962536967,
+  "isolatedOnly": false,
+  "commodityMetadata": {
+   "isCommodity": true,
+   "status": "active",
+   "isAfterHours": false
+  },
+  "metadata": {
+   "assetClass": "equities",
+   "coinGeckoId": null,
+   "name": "NVIDIA",
+   "classifications": [
+    "featured"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 20
+   }
+  ]
+ },
+ {
+  "symbol": "TSLA",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.21324565523720054,
+  "isolatedOnly": false,
+  "commodityMetadata": {
+   "isCommodity": true,
+   "status": "active",
+   "isAfterHours": false
+  },
+  "metadata": {
+   "assetClass": "equities",
+   "coinGeckoId": null,
+   "name": "Tesla"
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 20
+   }
+  ]
+ },
+ {
+  "symbol": "HYPE",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.22896948114828355,
+  "isolatedOnly": false,
+  "commodityMetadata": null,
+  "metadata": {
+   "assetClass": "crypto",
+   "coinGeckoId": "hyperliquid",
+   "name": "Hyperliquid",
+   "classifications": [
+    "featured"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 10
+   }
+  ]
+ },
+ {
+  "symbol": "JUP",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.2458945548833189,
+  "isolatedOnly": false,
+  "commodityMetadata": null,
+  "metadata": {
+   "assetClass": "crypto",
+   "coinGeckoId": "jupiter-exchange-solana",
+   "name": "Jupiter",
+   "classifications": [
+    "solana",
+    "defi"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 10
+   }
+  ]
+ },
+ {
+  "symbol": "WTIOIL",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.21871049304677623,
+  "isolatedOnly": true,
+  "commodityMetadata": {
+   "isCommodity": true,
+   "status": "active",
+   "isAfterHours": false
+  },
+  "metadata": {
+   "assetClass": "commodities",
+   "coinGeckoId": null,
+   "name": "West Texas Intermediate"
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 20
+   }
+  ]
+ },
+ {
+  "symbol": "BTC",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.22389519297239877,
+  "isolatedOnly": false,
+  "commodityMetadata": null,
+  "metadata": {
+   "assetClass": "crypto",
+   "coinGeckoId": "bitcoin",
+   "name": "Bitcoin",
+   "classifications": [
+    "l1",
+    "featured"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 40
+   }
+  ]
+ },
+ {
+  "symbol": "ETH",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.23106106226665063,
+  "isolatedOnly": false,
+  "commodityMetadata": null,
+  "metadata": {
+   "assetClass": "crypto",
+   "coinGeckoId": "ethereum",
+   "name": "Ethereum",
+   "classifications": [
+    "l1",
+    "featured"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 25
+   }
+  ]
+ },
+ {
+  "symbol": "kBONK",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.22447058823529412,
+  "isolatedOnly": false,
+  "commodityMetadata": null,
+  "metadata": {
+   "assetClass": "crypto",
+   "coinGeckoId": "bonk",
+   "name": "Bonk"
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 10
+   }
+  ]
+ },
+ {
+  "symbol": "EURUSD",
+  "marketStatus": "active",
+  "takerFee": 3.5e-05,
+  "makerFee": 5e-06,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.2401403897663249,
+  "isolatedOnly": false,
+  "commodityMetadata": {
+   "isCommodity": true,
+   "status": "active",
+   "isAfterHours": false
+  },
+  "metadata": {
+   "assetClass": null,
+   "coinGeckoId": null,
+   "name": "Euro",
+   "classifications": [
+    "fx"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 100
+   }
+  ]
+ },
+ {
+  "symbol": "SOL",
+  "marketStatus": "active",
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "fundingIntervalSeconds": 3600,
+  "maxFundingRatePerIntervalPercentage": 0.22592905405405406,
+  "isolatedOnly": false,
+  "commodityMetadata": null,
+  "metadata": {
+   "assetClass": "crypto",
+   "coinGeckoId": "solana",
+   "name": "Solana",
+   "classifications": [
+    "solana",
+    "l1",
+    "featured"
+   ]
+  },
+  "leverageTiers": [
+   {
+    "maxLeverage": 25
+   }
+  ]
+ }
+]
