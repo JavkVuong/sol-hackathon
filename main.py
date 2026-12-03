@@ -76,7 +76,7 @@ async def odds_cli(args: list[str]):
 
 
 def run_bot():
-    from solperp.bot import build_app, push_alerts, watch_loop
+    from solperp.bot import build_app, push_alerts, seed_alerts, watch_loop
     from solperp.desk import OddsDesk
 
     s = Settings()
@@ -86,10 +86,17 @@ def run_bot():
     desk = OddsDesk(radar=radar)
 
     async def post_init(application):
+        state = {"seeded": False}
+
         async def on_refresh(snap):
-            n = await push_alerts(application, s, store, snap)
-            if n:
-                log.info("sent %d alert(s)", n)
+            if not state["seeded"]:                       # gaps already open at start-up are not news
+                state["seeded"] = True
+                log.info("alerts: %d gap(s) already open at start-up marked as seen", seed_alerts(snap, store))
+                return
+            new, delivered = await push_alerts(application, s, store, snap)
+            if new:
+                log.info("alerts: %d new gap(s), %d message(s) delivered to %d subscriber(s)", new, delivered,
+                         len(store.subscribers()))
 
         application.bot_data["radar_task"] = asyncio.create_task(radar.run(on_refresh))
         application.bot_data["watch_task"] = asyncio.create_task(watch_loop(application, desk, store))

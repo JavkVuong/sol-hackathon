@@ -216,22 +216,36 @@ async def watch_loop(app: Application, desk, store, interval_s: float = 600):
         await asyncio.sleep(interval_s)
 
 
-async def push_alerts(app: Application, settings, store, snap) -> int:
-    """Send new alerts to subscribers (and the optional public channel). Returns how many alerts went out."""
+def seed_alerts(snap, store) -> int:
+    """Mark every gap that is already open at start-up as seen, so alerts are only about gaps that open later."""
+    n = 0
+    for g in snap.gaps:
+        for kind in g.flags:
+            if not store.recent_alert(g.key, kind, 1e6):
+                store.log_alert(g.key, kind, "seen at start-up")
+                n += 1
+    return n
+
+
+async def push_alerts(app: Application, settings, store, snap) -> tuple[int, int]:
+    """Send new alerts to subscribers (and the optional public channel).
+    Returns (new gaps found, messages delivered)."""
     picks = pick_alerts(snap, store, settings.alert_max_per_cycle, settings.alert_cooldown_h)
     if not picks:
-        return 0
+        return 0, 0
     targets = list(store.subscribers())
     if settings.alert_chat_id:
         targets.append(settings.alert_chat_id)
+    delivered = 0
     for g, kind in picks:
         text = fmt.alert(g, kind)
         store.log_alert(g.key, kind, text)
         for chat_id in targets:
             try:
                 await app.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, link_preview_options=NO_PREVIEW)
+                delivered += 1
             except Forbidden:                                   # user blocked the bot
                 store.unsubscribe(chat_id)
             except Exception as e:
                 log.warning("alert to %s failed: %s", chat_id, e)
-    return len(picks)
+    return len(picks), delivered
