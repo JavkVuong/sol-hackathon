@@ -218,4 +218,4 @@ ABOUT = """<b>How it works</b>
 • Break-even = round-trip taker fees on both venues ÷ the current funding gap per hour. Funding moves, so treat it as
   an upper bound on how fast a gap must close to be worth anything.
 
-Source code: github.com/JavkVuong/sol-hackathon"""
+Source (all rights reserved): github.com/JavkVuong/sol-hackathon"""

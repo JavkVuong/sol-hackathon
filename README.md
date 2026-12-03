@@ -114,3 +114,9 @@ journalctl -u solperp -f
 
 Phoenix public API (perp-api.phoenix.trade) · Hyperliquid public info API · Binance, Bybit, OKX, Bitget, Gate public
 market data through [ccxt](https://github.com/ccxt/ccxt).
+
+## License
+
+**All rights reserved — not open source.** See [LICENSE](LICENSE). The code is public so it can be reviewed; hackathon
+organisers, judges and sponsors may download and run it to evaluate the submission. Any other use needs written
+permission from the author.
