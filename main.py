@@ -1,7 +1,9 @@
 """Solana Perps Radar — entry point.
 
-    python main.py            run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
-    python main.py --once     one refresh, print the overview and per-venue counts, then exit (no Telegram)
+    python main.py                          run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
+    python main.py --once                   one refresh, print the overview and per-venue counts, then exit
+    python main.py --odds SOL               print the Perp Odds board for one asset (live Phoenix + Kalshi data)
+    python main.py --guard SOL long 5x 200  print the liquidation cover for a position (or --guard <wallet>)
 """
 from __future__ import annotations
 
@@ -55,13 +57,33 @@ async def once():
         await radar.close()
 
 
+def _plain(text: str) -> str:
+    import html
+    import re
+
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+async def odds_cli(args: list[str]):
+    from solperp.desk import OddsDesk
+
+    desk = OddsDesk()
+    if args and args[0] == "--guard":
+        for t in await desk.guard_texts(args[1:]):
+            print(_plain(t) + "\n")
+    else:
+        print(_plain(await desk.odds_text(args[1] if len(args) > 1 else "SOL")))
+
+
 def run_bot():
-    from solperp.bot import build_app, push_alerts
+    from solperp.bot import build_app, push_alerts, watch_loop
+    from solperp.desk import OddsDesk
 
     s = Settings()
     if not s.telegram_token:
         sys.exit("TELEGRAM_BOT_TOKEN is missing in .env")
     radar, store = make_radar(s), Store(s.db_path)
+    desk = OddsDesk(radar=radar)
 
     async def post_init(application):
         async def on_refresh(snap):
@@ -70,19 +92,23 @@ def run_bot():
                 log.info("sent %d alert(s)", n)
 
         application.bot_data["radar_task"] = asyncio.create_task(radar.run(on_refresh))
+        application.bot_data["watch_task"] = asyncio.create_task(watch_loop(application, desk, store))
 
     async def post_shutdown(application):
-        t = application.bot_data.get("radar_task")
-        if t:
-            t.cancel()
+        for name in ("radar_task", "watch_task"):
+            t = application.bot_data.get(name)
+            if t:
+                t.cancel()
         await radar.close()
 
-    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown)
+    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown, desk=desk)
     app.run_polling(drop_pending_updates=True)
 
 
 if __name__ == "__main__":
     if "--once" in sys.argv:
         asyncio.run(once())
+    elif len(sys.argv) > 1 and sys.argv[1] in ("--odds", "--guard"):
+        asyncio.run(odds_cli(sys.argv[1:]))
     else:
         run_bot()

@@ -1,0 +1,21 @@
+{"_note": "Live Phoenix /v1/trader/state response, 3 Dec 2026 06:27 UTC, trimmed to 3 of 14 positions; wallet address replaced.",
+ "authority": "DemoWa11etAuthority1111111111111111111111111", "traderPdaIndex": 0, "slot": 0, "slotIndex": 0,
+ "snapshot": {"subaccounts": [{"subaccountIndex": 0, "collateral": "16804867945",
+  "positions": [
+   {"symbol": "SOL", "basePositionLots": "-38677", "entryPriceUsd": "68.61"},
+   {"symbol": "HOOD", "basePositionLots": "25708", "entryPriceUsd": "74.79"},
+   {"symbol": "ZEC", "basePositionLots": "-498", "entryPriceUsd": "800.54"}],
+  "margin": {"riskTier": "safe", "positions": {
+   "SOL": {"initialMargin": {"decimals": 6, "ui": "1054.953852", "value": 1054953852},
+           "liquidationPrice": {"decimals": 4, "ui": "96.5300", "value": 965300},
+           "maintenanceMargin": {"decimals": 6, "ui": "527.476926", "value": 527476926},
+           "positionInitialMargin": {"decimals": 6, "ui": "1054.953852", "value": 1054953852},
+           "positionValue": {"decimals": 6, "ui": "-26373.846300", "value": -26373846300}},
+   "HOOD": {"initialMargin": {"decimals": 6, "ui": "189.930704", "value": 189930704},
+            "liquidationPrice": {"decimals": 0, "ui": "-1", "value": -1},
+            "positionInitialMargin": {"decimals": 6, "ui": "189.930704", "value": 189930704},
+            "positionValue": {"decimals": 6, "ui": "1899.307040", "value": 1899307040}},
+   "ZEC": {"initialMargin": {"decimals": 6, "ui": "367.026000", "value": 367026000},
+           "liquidationPrice": {"decimals": 4, "ui": "2874.0100", "value": 28740100},
+           "positionInitialMargin": {"decimals": 6, "ui": "367.026000", "value": 367026000},
+           "positionValue": {"decimals": 6, "ui": "-3670.260000", "value": -3670260000}}}}}]}}

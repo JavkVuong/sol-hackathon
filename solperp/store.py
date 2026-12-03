@@ -13,8 +13,39 @@ class Store:
             CREATE TABLE IF NOT EXISTS subscribers (chat_id INTEGER PRIMARY KEY, since REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS alerts (key TEXT NOT NULL, kind TEXT NOT NULL, ts REAL NOT NULL, text TEXT);
             CREATE INDEX IF NOT EXISTS alerts_key_kind_ts ON alerts (key, kind, ts);
+            CREATE TABLE IF NOT EXISTS watches (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,
+                                                spec TEXT NOT NULL, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS watch_levels (watch_id INTEGER NOT NULL, key TEXT NOT NULL, level INTEGER NOT NULL,
+                                                     ts REAL NOT NULL, PRIMARY KEY (watch_id, key));
             """
         )
+        self.db.commit()
+
+    # --- /watch: positions the agent re-checks on a timer
+    def add_watch(self, chat_id: int, spec: str) -> int:
+        cur = self.db.execute("INSERT INTO watches (chat_id, spec, created) VALUES (?, ?, ?)",
+                              (int(chat_id), spec, time.time()))
+        self.db.commit()
+        return int(cur.lastrowid)
+
+    def watches(self, chat_id: int | None = None) -> list[tuple[int, int, str]]:
+        q = "SELECT id, chat_id, spec FROM watches" + (" WHERE chat_id = ?" if chat_id is not None else "") + " ORDER BY id"
+        return list(self.db.execute(q, (int(chat_id),) if chat_id is not None else ()))
+
+    def remove_watches(self, chat_id: int) -> int:
+        ids = [r[0] for r in self.watches(chat_id)]
+        self.db.executemany("DELETE FROM watch_levels WHERE watch_id = ?", [(i,) for i in ids])
+        cur = self.db.execute("DELETE FROM watches WHERE chat_id = ?", (int(chat_id),))
+        self.db.commit()
+        return cur.rowcount
+
+    def watch_level(self, watch_id: int, key: str) -> int | None:
+        row = self.db.execute("SELECT level FROM watch_levels WHERE watch_id = ? AND key = ?", (watch_id, key)).fetchone()
+        return None if row is None else int(row[0])
+
+    def set_watch_level(self, watch_id: int, key: str, level: int) -> None:
+        self.db.execute("INSERT OR REPLACE INTO watch_levels (watch_id, key, level, ts) VALUES (?, ?, ?, ?)",
+                        (watch_id, key, int(level), time.time()))
         self.db.commit()
 
     def subscribe(self, chat_id: int) -> bool:

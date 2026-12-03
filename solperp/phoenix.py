@@ -104,6 +104,34 @@ def to_quotes(stats: list[dict], meta: dict[str, dict]) -> list[Quote]:
     return quotes
 
 
+def candles_url(symbol: str, timeframe: str = "1h", limit: int = 336) -> str:
+    return f"{API}/v1/candles/{symbol}?timeframe={timeframe}&limit={int(limit)}"
+
+
+def trader_state_url(authority: str, pda_index: int = 0) -> str:
+    return f"{API}/v1/trader/state/{authority}?traderPdaIndex={int(pda_index)}"
+
+
+async def fetch_candles(symbol: str, timeframe: str = "1h", limit: int = 336):
+    """Raw Phoenix candles (list of dicts, mark OHLC, ms timestamps). Public, no key."""
+    return await asyncio.to_thread(_get_json, candles_url(symbol, timeframe, limit))
+
+
+async def fetch_marks() -> dict[str, float]:
+    """Live mark price per Phoenix symbol, from the stats endpoint."""
+    out = {}
+    for r in parse_stats(await asyncio.to_thread(_get_json, STATS_URL)):
+        m = _f(r.get("mark_price"))
+        if m and m > 0:
+            out[r["symbol"]] = m
+    return out
+
+
+async def fetch_trader_state(authority: str, pda_index: int = 0):
+    """Raw Phoenix trader state for a wallet (positions + margin incl. liquidationPrice). Public, no key."""
+    return await asyncio.to_thread(_get_json, trader_state_url(authority, pda_index))
+
+
 class PhoenixFeed:
     venue = "phoenix"
 

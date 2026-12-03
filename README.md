@@ -24,6 +24,32 @@ where these traders already are.
 | `/tradfi` | Stocks, commodities and FX perps on Solana, with market-hours status and the CEX gap where one exists |
 | `/alerts on` | A message when a large, liquid gap opens (de-duplicated, rate-limited) |
 
+### New: Perp Odds and liquidation cover (Phoenix × Kalshi)
+
+| Command | What you get |
+|---|---|
+| `/odds SOL` | Kalshi one-touch contracts ("How low / high will SOL get in December?") next to the probability Phoenix's own price and volatility imply, the volatility each Kalshi price implies, and a **fear gauge** (Kalshi vol ÷ Phoenix realized vol) |
+| `/guard SOL long 5x 200 [entry]` | The chance this position is liquidated before the Kalshi deadline, and the Kalshi contract that **must pay before the liquidation can happen**, sized to the loss, with cost, Kalshi fee and liquidity |
+| `/guard <wallet>` | The same for every open Phoenix position of a Solana wallet, using Phoenix's own liquidation price (public trader state, no keys) |
+| `/watch …` | The agent: re-checks every 10 minutes and messages you only when the liquidation risk level rises |
+
+Why it works: a Kalshi "Below $60" one-touch contract pays $1 if SOL trades below $60 at any time before the deadline —
+the same event that liquidates a long. Kalshi settles on a per-minute trimmed mean of CF Benchmarks' index, so the cover
+picker keeps a buffer between the strike and the liquidation price. Touch probabilities use the closed-form barrier
+formula for a driftless GBM, checked against a 20,000-path simulation in `tests/test_odds.py`.
+
+Live run, 3 Dec 2026 06:25 UTC (SOL $67.81 on Phoenix, 7-day realized vol 64%): Kalshi's "below $60 by 31 Dec" traded
+at 53¢, Phoenix volatility gives 53% — but the tails disagree (Kalshi prices $35 at 2¢ vs <1% from Phoenix, an implied
+vol of 92%): the prediction market charges for crash risk that recent perp volatility does not show.
+
+```
+🛡 Liquidation cover — SOL long 5.0×
+Entry $71.00 · now $67.81 · liquidation $57.15 (estimate), -15.7% from now
+Chance of liquidation before Dec 31: Kalshi ≤53% (price of the $60.00 contract) · Phoenix volatility 38%
+Cover: Kalshi "How low will SOL get in December?" — below $60.00
+Buy 200 × 55¢ = $110 + Kalshi fee $3.47 → pays $200 if triggered.
+```
+
 Example (`/perp SOL`, trimmed, Phoenix and Hyperliquid numbers are live data from 3 Dec 2026):
 
 ```
@@ -82,6 +108,7 @@ This is a read-only data tool. No wallets, keys or orders. Nothing here is finan
 | | `solperp/compare.py` — cross-venue gaps, price sanity check, fee-aware break-even, flags |
 | | `solperp/fmt.py`, `solperp/bot.py` — English public Telegram bot, alerts, rate limiting |
 | | `solperp/service.py`, `store.py`, `ratelimit.py`, `main.py`, tests, deployment |
+| | `solperp/odds.py`, `kalshi.py`, `desk.py`, `watch.py` — Perp Odds, liquidation cover, wallet mode, the `/watch` agent |
 
 The pre-existing code comes from the author's private Telegram signal bot (v5.9.3, last change 18 Nov 2026), which had
 no Solana venue at all. See `legacy/__init__.py` and the first commit message.
@@ -94,6 +121,8 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # put your bot token from @BotFather in TELEGRAM_BOT_TOKEN
 python main.py --once           # one refresh: per-venue counts, unit check, overview -> must end with "RESULT: PASS"
+python main.py --odds SOL       # Perp Odds board from live Phoenix + Kalshi data (no Telegram needed)
+python main.py --guard SOL long 5x 200     # liquidation cover for a position (or: --guard <wallet>)
 python main.py                  # start the bot
 ```
 
