@@ -20,6 +20,7 @@ from .policy import Policy, Signal, round_trip_cost, signal
 MISSING_CLOSE_S = 1800      # a leg missing from the data for 30 min: close at the last known prices
 TRAIL_N = 12                # checks kept per asset for the spike test (1h at the default 5-min check)
 TRAIL_MIN = 6               # need at least 30 min of history before calling an entry a spike
+HOLE_S = 1800               # checks further apart than this (restart, outage): streaks and spike history start over
 
 
 @dataclass
@@ -137,6 +138,7 @@ class PaperBook:
         self.streak: dict[str, int] = {}
         self.trail: dict[str, deque] = {}
         self.last_close: dict[str, float] = {}
+        self.last_ts: float | None = None
 
     def set_policy(self, policy: Policy, version: int) -> None:
         self.policy, self.version = policy, version
@@ -147,8 +149,15 @@ class PaperBook:
             if k not in seen:                     # not recorded = not liquid any more: the streak is broken
                 self.streak[k] = 0
 
-    def observe(self, obs: list[Obs]) -> None:
+    def _new_check(self, ts: float) -> None:
+        if self.last_ts is not None and ts - self.last_ts > HOLE_S:
+            self.streak.clear()                   # "N checks in a row" must not span a hole in the data
+            self.trail.clear()
+        self.last_ts = ts
+
+    def observe(self, ts: float, obs: list[Obs]) -> None:
         """Update streaks and recent-gap history without trading (used to warm up after a restart)."""
+        self._new_check(ts)
         self._reset_missing(obs)
         for o in obs:
             self.streak[o.key] = self.streak.get(o.key, 0) + 1 if signal(o, self.policy).ok else 0
@@ -157,6 +166,7 @@ class PaperBook:
 
     def step(self, ts: float, obs: list[Obs]) -> list[tuple[str, Trade]]:
         p = self.policy
+        self._new_check(ts)
         events: list[tuple[str, Trade]] = []
         by_key = {o.key: o for o in obs}
 

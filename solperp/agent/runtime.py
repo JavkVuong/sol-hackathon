@@ -42,8 +42,10 @@ class Agent:
         self.last_prune_ts = 0.0
         self.last_review: dict | None = db.meta("last_review")
         self._review_lock = asyncio.Lock()
-        for _ts, obs in db.samples(since=self.last_sample_ts - 3600):   # warm up streaks and the spike baseline
-            self.book.observe(obs)
+        for ts, obs in db.samples(since=self.last_sample_ts - 3600):    # warm up streaks and the spike baseline
+            self.book.observe(ts, obs)
+        for t in db.closed_trades(since=self.last_sample_ts - 86400):    # and the wait before re-entering a market
+            self.book.last_close[t.key] = max(self.book.last_close.get(t.key, 0.0), t.closed_ts)
 
     @property
     def policy(self) -> Policy:
@@ -59,8 +61,9 @@ class Agent:
 
     def tick(self, ts: float, gaps) -> list:
         """Record one check, mark and exit open trades, open new ones. Returns [("open"|"close", Trade)]."""
-        obs = [Obs.from_gap(g) for g in gaps
-               if worth_recording(g) or (g.key in self.book.open and g.refs and g.phx.price)]
+        held = self.book.open
+        obs = [Obs.from_gap(g, held[g.key].ref_venue if g.key in held else None) for g in gaps
+               if worth_recording(g) or (g.key in held and g.refs and g.phx.price)]
         events = self.book.step(ts, obs)
         with self.db.batch():
             self.db.record(ts, obs)
@@ -96,21 +99,23 @@ class Agent:
         return review(ts, samples, self.policy, lessons, self.cfg)
 
     def apply_review(self, r: ReviewResult) -> ReviewResult:
-        for e in r.entries:
-            self.db.add_lesson(r.ts, e)
+        last = {"ts": r.ts, "skipped": r.skipped, "replayed": r.replayed,
+                "applied": sum(e["action"] == "applied" for e in r.entries),
+                "reverted": sum(e["action"] == "reverted" for e in r.entries),
+                "rejected": sum(e["action"] == "rejected" for e in r.entries)}
+        with self.db.batch():                         # lessons, new rules and review time land together or not at all
+            for e in r.entries:
+                self.db.add_lesson(r.ts, e)
+            if r.changed:
+                v = self.version + 1
+                note = ", ".join(f"{e['action']} {e['param']}" for e in r.entries if e["action"] != "rejected")
+                self.db.save_policy(v, r.ts, r.after, note)
+            self.db.set_meta("last_review_ts", r.ts)
+            self.db.set_meta("last_review", last)
         if r.changed:
-            v = self.version + 1
-            note = ", ".join(f"{e['action']} {e['param']}" for e in r.entries if e["action"] != "rejected")
-            self.db.save_policy(v, r.ts, r.after, note)
             self.book.set_policy(r.after, v)
             self.policy_ts = r.ts
-        self.last_review_ts = r.ts
-        self.last_review = {"ts": r.ts, "skipped": r.skipped, "replayed": r.replayed,
-                            "applied": sum(e["action"] == "applied" for e in r.entries),
-                            "reverted": sum(e["action"] == "reverted" for e in r.entries),
-                            "rejected": sum(e["action"] == "rejected" for e in r.entries)}
-        self.db.set_meta("last_review_ts", r.ts)
-        self.db.set_meta("last_review", self.last_review)
+        self.last_review_ts, self.last_review = r.ts, last
         return r
 
     async def on_refresh(self, snap) -> list:
@@ -120,12 +125,15 @@ class Agent:
         for kind, t in events:
             log.info("paper %s #%d %s %s net %+.2f", kind, t.id, t.key, t.exit_reason or t.side, t.net)
         if self.review_due(snap.ts):
-            await self.review_async(snap.ts)
+            await self.review_async(snap.ts, force=False)
         return events
 
-    async def review_async(self, ts: float) -> ReviewResult:
-        """Replays are CPU work: run them in a thread so the bot keeps answering commands. One review at a time."""
+    async def review_async(self, ts: float, force: bool = True) -> ReviewResult | None:
+        """Replays are CPU work: run them in a thread so the bot keeps answering commands. One review at a time;
+        a scheduled review (force=False) is dropped if an owner's /review just ran."""
         async with self._review_lock:
+            if not force and not self.review_due(ts):
+                return None
             lessons = self.db.lessons(("applied", "reverted"))
             samples = await asyncio.to_thread(load_samples, self.db.path, ts - REPLAY_DAYS * 86400, ts)
             r = await asyncio.to_thread(self._review, ts, samples, lessons)
@@ -141,8 +149,9 @@ class Agent:
         return {"closed": closed, "pm": pm, "since_policy": post_mortem(since),
                 "open": sorted(self.book.open.values(), key=lambda t: t.id)}
 
-    def verdict(self, g) -> str:
+    def verdict(self, g, now: float | None = None) -> str:
         """One plain line for a FUNDING alert: what the paper agent does with this gap."""
+        now = time.time() if now is None else now
         t = self.book.open.get(g.key)
         if t is not None and t.checks == 0:
             return (f"🤖 Paper agent: opened paper trade #{t.id} ({t.side}, ${t.notional:,.0f} a leg). "
@@ -156,6 +165,9 @@ class Agent:
         need = self.policy.confirm_n - self.book.streak.get(g.key, 0)
         if need > 1:
             return f"🤖 Paper agent: waits until the gap holds for {self.policy.confirm_n} checks in a row (learned rule)."
+        wait_h = self.policy.reentry_h - (now - self.book.last_close.get(g.key, float("-inf"))) / 3600
+        if wait_h > 0:
+            return f"🤖 Paper agent: just closed a trade on this market, waits {wait_h * 60:.0f} more min before re-entering."
         if len(self.book.open) >= self.policy.max_open:
             return f"🤖 Paper agent: skips it, {self.policy.max_open} paper trades already open."
         side = "short Phoenix" if sig.direction > 0 else "long Phoenix"
