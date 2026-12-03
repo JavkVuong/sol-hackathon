@@ -1,0 +1,15 @@
+# Bí mật + dữ liệu chạy: KHÔNG BAO GIỜ đưa lên GitHub
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite*
+*.log
+# Môi trường + rác Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.zip
