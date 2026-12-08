@@ -306,24 +306,22 @@ def cover(cv, reason: str, pos, board) -> str:
 
 DISCLAIMER_ODDS = "Market data and a pricing model, not financial advice."
 
-HELP = """🛰 <b>Solana Perps Radar</b>
-Compares perpetual futures on <b>Phoenix</b> (Solana) with Binance, Bybit, OKX, Bitget and Hyperliquid, and with
-Kalshi prediction markets.
+HELP = """🛡️ <b>TouchGuard</b> — liquidation odds and cover for Phoenix perps, priced by Kalshi
 
-/odds &lt;SYMBOL&gt; — Kalshi one-touch odds vs what Phoenix volatility implies (BTC, ETH, SOL, XRP, DOGE…)
-/guard &lt;SYMBOL&gt; long|short &lt;LEV&gt;x &lt;MARGIN$&gt; [ENTRY] — price cover against liquidation
-/guard &lt;WALLET&gt; — the same for every open Phoenix position of a Solana wallet
-/watch &lt;same as /guard&gt; — the agent re-checks every 10 min and messages you when liquidation risk rises
-/solperp — overview: biggest funding and price gaps
-/perp &lt;SYMBOL&gt; — one asset on every venue (e.g. /perp SOL, /perp NVDA, /perp GOLD)
-/spreads — funding gaps with fee-aware break-even time
-/tradfi — stocks, commodities and FX perps on Solana
-/alerts on|off — get a message when a large gap opens
-/about — data sources and method
+/guard SOL long 5x 200 [ENTRY] — chance this position is liquidated before the Kalshi deadline, and the Kalshi contract that pays before the liquidation can happen (asset, long|short, leverage, margin in $)
+/guard &lt;WALLET&gt; — the same for every open Phoenix position of a Solana wallet (public data, no keys)
+/watch &lt;same as /guard&gt; — I re-check every 10 min and message you only when the risk rises · /watch list · /watch off
+/odds SOL — every Kalshi one-touch strike vs what Phoenix volatility implies, plus the fear gauge
+Assets: BTC, ETH, SOL, XRP, DOGE, BNB, HYPE, ZEC, NEAR, TON
 
-Reads public data only. Never asks for keys, never trades."""
+<b>Solana Perps Radar</b> (Phoenix vs Binance, Bybit, OKX, Bitget, Hyperliquid)
+/solperp — overview · /perp SOL — one asset on every venue · /spreads — funding gaps
+/tradfi — stock, commodity and FX perps on Solana · /alerts on|off · /about — sources and method
+
+Reads public data only. Never asks for keys, never trades. Not financial advice."""
 
 ABOUT = """<b>How it works</b>
+• TouchGuard: Kalshi one-touch contracts (public API) pay $1 if the price trades beyond a strike at any time before the deadline — the same event that liquidates a position. Probabilities come from Phoenix's price and 7-day volatility (driftless barrier model); liquidation prices from Phoenix's public trader state, or estimated from your leverage.
 • Phoenix stats from the public Phoenix API (perp-api.phoenix.trade), refreshed every ~90 s.
 • CEX prices and funding through ccxt (public endpoints only); Hyperliquid from its public info API.
 • Funding is converted to the same unit everywhere: % of notional per 8 hours. Phoenix and Hyperliquid charge hourly,

@@ -1,132 +1,128 @@
-# Solana Perps Radar
+# TouchGuard
 
-A Telegram bot that puts **Phoenix**, the Solana-native perpetual futures exchange, side by side with Binance, Bybit,
-OKX, Bitget and Hyperliquid (Gate optional) — and tells you, in plain numbers, where Solana perps are priced or funded
-differently and whether the gap is big enough to matter **after fees**.
+**What are the odds your perp gets liquidated, and what would it cost to insure it?** A Telegram bot that answers that
+for any position on **Phoenix**, the Solana perpetual futures exchange, using **Kalshi** prediction markets as the
+price of protection.
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (1–8 Dec 2026).
 
-## Why
+## The idea in one paragraph
 
-Most perp traders live on centralised exchanges and never look at on-chain venues. Phoenix lists 115 markets on
-Solana — crypto, but also stocks (NVDA, TSLA, SPY…), commodities (gold, silver, oil) and FX — and their funding often
-sits far from the CEX rate for the same asset. Those gaps are invisible unless you open seven tabs and convert seven
-different funding conventions in your head. The radar does that every 90 seconds and pushes the gaps to Telegram,
-where these traders already are.
+Kalshi lists one-touch contracts on crypto prices: "How low will BTC get in December? — Below $52,500" pays $1 if BTC
+trades below $52,500 **at any time** before 31 Dec, $0 otherwise. That is exactly the event that liquidates a leveraged
+long. So for a 10× BTC long, the right Kalshi contract is liquidation insurance with a market price, and that price is
+also the crowd's probability that the position dies. TouchGuard finds that contract for any Phoenix position, sizes it
+to the loss, prices it against Phoenix's own volatility, and keeps watching the position.
 
-## What it does
-
-| Command | What you get |
-|---|---|
-| `/solperp` | Overview: Phoenix size, the biggest funding gaps and price gaps vs CEXs, the hottest stock/commodity perps |
-| `/perp SOL` | One asset on every venue: price, funding per 8h and APR, open interest, volume, gap vs CEX median, the widest venue pair and the **fee-aware break-even time** |
-| `/spreads` | Ranked funding gaps (widest pair per asset) with who pays whom and how many hours of funding pay back round-trip taker fees |
-| `/tradfi` | Stocks, commodities and FX perps on Solana, with market-hours status and the CEX gap where one exists |
-| `/alerts on` | A message when a large, liquid gap opens (de-duplicated, rate-limited) |
-
-### New: Perp Odds and liquidation cover (Phoenix × Kalshi)
-
-| Command | What you get |
-|---|---|
-| `/odds SOL` | Kalshi one-touch contracts ("How low / high will SOL get in December?") next to the probability Phoenix's own price and volatility imply, the volatility each Kalshi price implies, and a **fear gauge** (Kalshi vol ÷ Phoenix realized vol) |
-| `/guard SOL long 5x 200 [entry]` | The chance this position is liquidated before the Kalshi deadline, and the Kalshi contract that **must pay before the liquidation can happen**, sized to the loss, with cost, Kalshi fee and liquidity |
-| `/guard <wallet>` | The same for every open Phoenix position of a Solana wallet, using Phoenix's own liquidation price (public trader state, no keys) |
-| `/watch …` | The agent: re-checks every 10 minutes and messages you only when the liquidation risk level rises |
-
-Why it works: a Kalshi "Below $60" one-touch contract pays $1 if SOL trades below $60 at any time before the deadline —
-the same event that liquidates a long. Kalshi settles on a per-minute trimmed mean of CF Benchmarks' index, so the cover
-picker keeps a buffer between the strike and the liquidation price. Touch probabilities use the closed-form barrier
-formula for a driftless GBM, checked against a 20,000-path simulation in `tests/test_odds.py`.
-
-Live run, 3 Dec 2026 06:25 UTC (SOL $67.81 on Phoenix, 7-day realized vol 64%): Kalshi's "below $60 by 31 Dec" traded
-at 53¢, Phoenix volatility gives 53% — but the tails disagree (Kalshi prices $35 at 2¢ vs <1% from Phoenix, an implied
-vol of 92%): the prediction market charges for crash risk that recent perp volatility does not show.
-
-```
-🛡 Liquidation cover — SOL long 5.0×
-Entry $71.00 · now $67.81 · liquidation $57.15 (estimate), -15.7% from now
-Chance of liquidation before Dec 31: Kalshi ≤53% (price of the $60.00 contract) · Phoenix volatility 38%
-Cover: Kalshi "How low will SOL get in December?" — below $60.00
-Buy 200 × 55¢ = $110 + Kalshi fee $3.47 → pays $200 if triggered.
-```
-
-#### What happened next (3 → 5 Dec 2026)
+## It already worked once (3 → 5 Dec 2026)
 
 On 3 Dec at 06:47 UTC the bot, running on our server, answered `/guard BTC long 10x 300`: entry $57,211, estimated
-liquidation $51,776, chance of liquidation before 31 Dec 52–55%, cover = Kalshi "below $52,500" at 54¢ (300 contracts,
-$162 + $5.22 fee, pays $300; only 71 contracts were offered at that price).
+liquidation $51,776, **chance of liquidation before 31 Dec 52–55%**, cover = Kalshi "below $52,500" at 54¢ (300
+contracts, $162 + $5.22 fee, pays $300; only 71 contracts were offered at that price).
 
 - 09:00 UTC: Phoenix BTC traded below $52,500 (hourly low $52,178). Kalshi settled "below $52,500" **Yes**.
-- 12:00 UTC: Phoenix BTC traded below $51,776 (hourly low $50,857): the 10× long would have been liquidated, about three
-  hours after the cover had triggered.
+- 12:00 UTC: Phoenix BTC traded below $51,776 (hourly low $50,857): the 10× long would have been liquidated, about
+  three hours **after** the cover had triggered.
 - Without cover the position loses $300. With it, about −$167 (−$300 − $167 + $300), before slippage on the contracts
   beyond the first 71. BTC kept falling to $40,911 on 5 Dec.
 
-The same week Kalshi's SOL "below $60" settled Yes (4 Dec) — the strike `/guard SOL long 5x 200 71` had picked.
-One episode, not a track record; it shows the mechanism working end to end on live markets.
+The same week Kalshi's SOL "below $60" settled Yes (4 Dec), the strike `/guard SOL long 5x 200 71` had picked. One
+episode, not a track record; it shows the mechanism working end to end on live markets.
 
-Example (`/perp SOL`, trimmed, Phoenix and Hyperliquid numbers are live data from 3 Dec 2026):
+## Commands
+
+| Command | What you get |
+|---|---|
+| `/guard SOL long 5x 200 [entry]` | Chance of liquidation before the Kalshi deadline (Kalshi's price and Phoenix's volatility), and the Kalshi contract that **must pay before the liquidation can happen**, sized to the loss, with cost, Kalshi fee and the size offered. If no contract fits, the leverage at which one would |
+| `/guard <Solana wallet>` | The same for every open Phoenix position of that wallet, using **Phoenix's own liquidation price** from its public trader state. No keys, no sign-in |
+| `/watch …` | The agent: re-checks the position or wallet every 10 minutes and messages you only when the risk level rises (calm → watch → danger → critical) |
+| `/odds SOL` | Every Kalshi one-touch strike next to the probability Phoenix's price and volatility give, the volatility each Kalshi price implies, and a **fear gauge** (Kalshi vol ÷ Phoenix realized vol) |
+
+Supported where Kalshi lists monthly one-touch markets: BTC (also weekly), ETH, SOL, XRP, DOGE, BNB, HYPE, ZEC, NEAR, TON.
 
 ```
-🔎 SOL · Solana · crypto
-Phoenix (Solana) $71.07 · 24h -1.5%
-   funding +0.0101%/8h (+11.1% APR) · OI $1.79M · vol $2.41M · taker 3.5 bps
-Hyperliquid $71.01 · funding -0.0112%/8h (-12.3% APR) · vol $162.2M · OI $287.4M
-Widest pair: Phoenix vs Hyperliquid +0.0213%/8h (+23.4% APR)
-   short Phoenix / long Hyperliquid collects it · round-trip taker fees 0.160% → break-even ~2.5 days
-⚠️ Risks: Phoenix funding settles hourly and can flip sign.
+🛡️ Liquidation cover — BTC long 10.0×
+Entry $57,211 · now $57,211 · liquidation $51,776 (estimate), -9.5% from now
+🎲 Chance of liquidation before Dec 31 (28.9 days): Kalshi ≤52% (price of the $52,500 contract) · Phoenix volatility 55%
+Cover: Kalshi "How low will BTC get in December?" — below $52,500
+Pays $1 per contract if BTC trades below $52,500 at any time before Dec 31. Your liquidation needs BTC below $51,776,
+so it cannot happen without this paying first (the 1.4% gap absorbs Kalshi's smoothed price index).
+Buy 300 × 54¢ = $162 + Kalshi fee $5.22 → pays $300 if triggered.
+Phoenix-vol fair price 61¢ → Kalshi asks 7 points less than Phoenix's own volatility implies.
+⚠️ Only 71 contracts are offered at that price; a bigger order pays more.
 ```
+(real output, 3 Dec 2026 06:47 UTC)
 
-## How Solana is used
+## How it works
 
-- **Phoenix is the core data source.** Every row starts from a Phoenix perp market (on-chain order book on Solana),
-  read from Phoenix's public API: `GET /v1/markets/stats/latest` (mark, oracle, funding, open interest, volume for all
-  markets in one call) and `GET /v1/view/exchange/markets` (asset class, fees, market-hours status).
-- The bot exists to surface what is happening on Solana perps — including Phoenix's tokenised-stock and commodity
-  perps, which have no on-chain equivalent elsewhere — to traders who currently only see CEX data.
+1. **Phoenix** (public API): live mark, one week of hourly candles for realized volatility, and for wallet mode the
+   trader state with positions and Phoenix's liquidation price (`GET /v1/trader/state/{wallet}`).
+2. **Kalshi** (public API, no key): the monthly and weekly one-touch series for the asset.
+3. **Model**: probability that a driftless geometric Brownian motion touches a barrier B before time T
+   (`P = N((x + σ²T/2)/σ√T) + (S/B)·N((x − σ²T/2)/σ√T)`, x = ln(B/S)), checked against a 20,000-path simulation in
+   `tests/test_odds.py`. Inverting it on Kalshi's price gives the volatility the prediction market is charging.
+4. **Cover picker**: for a long, the lowest "below" strike that is still at least 1% above the liquidation price; for
+   a short, the mirror. The buffer exists because Kalshi settles on a per-minute trimmed mean of CF Benchmarks' index
+   (its own rules), so a short wick on Phoenix can liquidate a position without moving that index. Contracts = loss
+   if liquidated ÷ $1. Kalshi's fee is `roundup(0.07 × C × P × (1 − P))`.
+5. **Loss if liquidated** = size × |liquidation − entry|. On a Phoenix cross-margin account this can be far larger
+   than the position's own initial margin (one real wallet we checked: $10.7K vs $1.05K), and TouchGuard uses the
+   larger, true number.
 
-## Method (the numbers have to be right)
+## Why Solana
 
-- **One unit everywhere: % of notional per 8 hours** (and a simple APR = ×3×365). Phoenix and Hyperliquid charge
-  funding hourly, CEX perps every 8h, 4h or 1h; each venue is converted at the edge.
-- **Units verified against live data, not assumed** (the Phoenix docs do not state them): Phoenix
-  `current_funding_rate` is *percent per hour* (its `annualized_funding_rate` equals `current × 8760`, and BTC's
-  0.00125 %/h matches Hyperliquid's 0.0000125 fraction/h for the same hour); Phoenix `open_interest` is in base units;
-  Phoenix `takerFee` is a fraction. The captured responses are in `tests/fixtures/` and the tests pin these conversions.
-- **Same ticker ≠ same asset.** A venue only counts when its price is within 5% of Phoenix, and stock/commodity perps
-  are only compared with stock/commodity perps (e.g. a CEX token called NVDA is ignored).
-- **1000× contracts** (`kBONK` on Phoenix/Hyperliquid, `1000BONK` on CEXs) are rescaled to one unit.
-- **Fee-aware break-even**: opening and closing a hedged pair with taker orders on both venues costs
-  `2 × (fee_A + fee_B)`. Break-even = that cost ÷ the current funding gap per hour. If a gap needs 20 days of unchanged
-  funding to pay its fees, the bot says so.
-- **Risk is shown, not hidden**: open interest and volume next to every gap, a liquidity filter for rankings and alerts,
-  explicit warnings for thin markets, hourly funding flips and stock perps trading outside market hours, and "≈" when a
-  venue did not report its funding interval (8h assumed).
+- **Positions are public.** A Phoenix position, its margin and its liquidation price are on Solana and readable by
+  anyone, so TouchGuard can guard any wallet without asking for keys or an exchange login. On a centralised exchange
+  this product would need the user's API key.
+- **Both legs can live in one wallet.** Kalshi contracts are available on Solana as SPL tokens through DFlow, so a
+  Phoenix perp and the Kalshi contract that insures it can sit in the same Solana wallet. The next step (below) builds
+  the DFlow transaction for the user to sign.
+- **Phoenix is the volatility source.** Realized volatility, the live mark and "already crossed" checks all come from
+  Phoenix's own candles, not a CEX.
 
-**Live check, 3 Dec 2026 ~04:00 UTC** (same method run against the raw public APIs):
-- BTC funding per 8h on every venue: Phoenix +0.0101% · Hyperliquid +0.0100% · Bybit +0.0094% · Binance +0.0060% ·
-  Bitget +0.0060% · OKX +0.0053% — same order of magnitude everywhere, so the unit conversions line up.
-- 105 of Phoenix's 115 markets matched at least one other venue (51 crypto, the rest stocks/commodities); 40 of them
-  pass the liquidity filter; 6 had a funding gap of at least 0.03%/8h at that moment (e.g. JTO −0.069%/8h on Phoenix vs
-  +0.010% CEX median; NVDA +0.026%/8h vs ~0% on CEX stock perps).
-- Unmatched: FX pairs, WTI oil, and Solana-only tokens (ORE, PEARL, METADAO…) that no CEX lists.
+## What is real, what is not (yet)
 
-This is a read-only data tool. No wallets, keys or orders. Nothing here is financial advice.
+**Real:** live Phoenix and Kalshi data; `/odds`, `/guard` (manual and wallet), `/watch` running on a server since
+3 Dec 2026; wallet mode checked against a real Phoenix wallet (the response format differs from Phoenix's published
+schema, see `tests/fixtures/phoenix_trader_state_live.json`); 34 offline tests on captured live data.
+
+**Not yet:**
+- **Buying the cover inside the bot.** Today TouchGuard names the contract, size and price; buying needs DFlow's trade
+  API, a DFlow API key and a wallet verified with Proof (not available in the US and some other countries). That is
+  the next step.
+- Kalshi's one-touch windows are monthly (weekly for BTC): cover ends on the contract's deadline.
+- The model has no view on direction and uses 7-day realized volatility; Kalshi's prices often differ, which is the
+  point of showing both.
+- Some strikes are thin; the bot shows the size offered at the quoted price.
+- On a cross-margin account the liquidation price moves with the other positions; `/watch` re-reads it every 10 minutes.
+
+## Also inside: Solana Perps Radar
+
+The first part of the hackathon work, still running: Phoenix perps next to Binance, Bybit, OKX, Bitget and Hyperliquid.
+
+| Command | What you get |
+|---|---|
+| `/solperp` | Phoenix size, the biggest funding and price gaps vs CEXs, the hottest stock and commodity perps |
+| `/perp SOL` | One asset on every venue: price, funding per 8h and APR, open interest, volume, the widest venue pair and the fee-aware break-even time |
+| `/spreads`, `/tradfi`, `/alerts on` | Ranked funding gaps; stock, commodity and FX perps on Solana; alerts when a new liquid gap opens |
+
+Method: every venue converted to % of notional per 8 hours, with units checked against live data (Phoenix
+`current_funding_rate` is percent per hour, `open_interest` is in base units); a venue only counts within 5% of
+Phoenix's price; stock perps only compared with stock perps; 1000× contracts rescaled; break-even = round-trip taker
+fees ÷ funding gap per hour. Live check on 3 Dec: 105 of Phoenix's 115 markets matched another venue, BTC funding per 8h
+agreed across all six venues.
 
 ## What is new (hackathon work) vs pre-existing
 
 | Built **before** the hackathon (imported unchanged, commit `9cc157e`) | Built **during** the hackathon (from 3 Dec 2026) |
 |---|---|
-| `legacy/cex.py` — read-only CEX market data via ccxt | `solperp/phoenix.py` — Phoenix API client and unit conversion |
-| `legacy/symbols.py` — stock/crypto ticker classification | `solperp/hyperliquid.py` — Hyperliquid reference feed |
-| `legacy/indicators.py` — EMA/swing helpers | `solperp/cexfeed.py` — bulk funding across CEXs, normalised to 8h |
-| | `solperp/compare.py` — cross-venue gaps, price sanity check, fee-aware break-even, flags |
-| | `solperp/fmt.py`, `solperp/bot.py` — English public Telegram bot, alerts, rate limiting |
-| | `solperp/service.py`, `store.py`, `ratelimit.py`, `main.py`, tests, deployment |
-| | `solperp/odds.py`, `kalshi.py`, `desk.py`, `watch.py` — Perp Odds, liquidation cover, wallet mode, the `/watch` agent |
+| `legacy/cex.py` — read-only CEX market data via ccxt | `solperp/odds.py`, `kalshi.py`, `desk.py`, `watch.py` — TouchGuard: odds, cover, wallet mode, the `/watch` agent |
+| `legacy/symbols.py` — stock/crypto ticker classification | `solperp/phoenix.py` — Phoenix API: markets, stats, candles, trader state |
+| `legacy/indicators.py` — EMA/swing helpers | `solperp/hyperliquid.py`, `cexfeed.py`, `compare.py` — the radar |
+| | `solperp/fmt.py`, `bot.py`, `service.py`, `store.py`, `ratelimit.py`, `main.py`, tests, deployment |
 
 The pre-existing code comes from the author's private Telegram signal bot (v5.9.3, last change 18 Nov 2026), which had
-no Solana venue at all. See `legacy/__init__.py` and the first commit message.
+no Solana venue and no prediction-market code. See `legacy/__init__.py` and the first commit message.
 
 ## Run it
 
@@ -134,38 +130,24 @@ no Solana venue at all. See `legacy/__init__.py` and the first commit message.
 git clone https://github.com/JavkVuong/sol-hackathon && cd sol-hackathon
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # put your bot token from @BotFather in TELEGRAM_BOT_TOKEN
-python main.py --once           # one refresh: per-venue counts, unit check, overview -> must end with "RESULT: PASS"
-python main.py --odds SOL       # Perp Odds board from live Phoenix + Kalshi data (no Telegram needed)
-python main.py --guard SOL long 5x 200     # liquidation cover for a position (or: --guard <wallet>)
-python main.py                  # start the bot
+python main.py --guard BTC long 10x 300   # live Phoenix + Kalshi, no Telegram needed
+python main.py --odds SOL
+python main.py --once                     # radar self-check, must end with "RESULT: PASS"
+cp .env.example .env                      # bot token from @BotFather in TELEGRAM_BOT_TOKEN
+python main.py                            # start the bot
 ```
 
-Tests (offline, no API keys or network): `pip install pytest && python -m pytest -q`
+Tests (offline, no keys, no network): `pip install pytest && python -m pytest -q`
 
-### On a server (systemd)
-
-```bash
-sudo useradd --system --create-home --home-dir /opt/solperp solperp
-sudo -u solperp git clone https://github.com/JavkVuong/sol-hackathon /opt/solperp
-cd /opt/solperp && sudo -u solperp python3 -m venv .venv && sudo -u solperp .venv/bin/pip install -r requirements.txt
-sudo -u solperp cp .env.example .env && sudo -u solperp nano .env && sudo chmod 600 .env
-sudo -u solperp .venv/bin/python main.py --once
-sudo cp deploy/solperp.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now solperp
-journalctl -u solperp -f
-```
-
-## Limits
-
-- Funding moves every hour; a gap shown now can close or flip before any position is open. Break-even assumes the
-  current gap holds, so read it as "how fast must this pay", not as expected profit.
-- CEX open interest is not fetched in bulk (too many calls), so CEX rows show volume instead.
-- Phoenix markets with little open interest are listed but not ranked or alerted (`MIN_OI_USD`, `MIN_VOL_USD`).
+On a server: `deploy/solperp.service` (systemd); create a `solperp` user, clone to `/opt/solperp`, create the venv,
+put the token in `/opt/solperp/.env` (chmod 600), then `systemctl enable --now solperp`.
 
 ## Data sources
 
-Phoenix public API (perp-api.phoenix.trade) · Hyperliquid public info API · Binance, Bybit, OKX, Bitget, Gate public
-market data through [ccxt](https://github.com/ccxt/ccxt).
+Phoenix public API (perp-api.phoenix.trade) · Kalshi public market data (api.elections.kalshi.com) · Hyperliquid public
+info API · Binance, Bybit, OKX, Bitget public market data through [ccxt](https://github.com/ccxt/ccxt).
+
+Market data and a pricing model, not financial advice. TouchGuard never asks for keys and never trades.
 
 ## License
 

@@ -1,4 +1,4 @@
-"""Solana Perps Radar — entry point.
+"""TouchGuard (liquidation odds and cover) + Solana Perps Radar — entry point.
 
     python main.py                          run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
     python main.py --once                   one refresh, print the overview and per-venue counts, then exit

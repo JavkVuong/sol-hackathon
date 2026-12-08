@@ -1,5 +1,5 @@
 [Unit]
-Description=Solana Perps Radar (Telegram bot)
+Description=TouchGuard + Solana Perps Radar (Telegram bot)
 After=network-online.target
 Wants=network-online.target
 
