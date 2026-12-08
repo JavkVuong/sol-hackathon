@@ -327,6 +327,41 @@ class Cover:
         return self.cost + self.fee
 
 
+def max_leverage_for(strike: float, entry: float, side: str, buffer: float = 0.01, maint: float = 0.005) -> float:
+    """Highest isolated leverage whose estimated liquidation stays `buffer` beyond `strike` (so the cover still pays
+    first). Inverse of estimate_liq."""
+    if side == "long":
+        move = 1 - strike / ((1 + buffer) * entry)
+    else:
+        move = strike / ((1 - buffer) * entry) - 1
+    return 1 / (move + maint) if move + maint > 0 else float("inf")
+
+
+def _too_close_reason(pos: Position, board: OddsBoard, rows: list[OddsRow], buffer: float) -> str:
+    from .fmt import price                               # local import: fmt imports nothing from here at load time
+    head = ("No cover fits: every Kalshi strike between today's price and your liquidation price has already been "
+            "crossed, or none exists.")
+    if pos.side == "long":
+        open_ = [r.c.strike for r in rows if r.c.strike < board.spot]
+        k = max(open_) if open_ else None
+        limit = k / (1 + buffer) if k else None
+        word = "below"
+    else:
+        open_ = [r.c.strike for r in rows if r.c.strike > board.spot]
+        k = min(open_) if open_ else None
+        limit = k / (1 - buffer) if k else None
+        word = "above"
+    if k is None:
+        return head
+    if pos.liq_is_estimate:
+        lev = max_leverage_for(k, pos.entry, pos.side, buffer)
+        if lev > 1:
+            return (f"{head} The nearest open contract is Kalshi {word} {price(k)}. At up to {lev:.1f}× from the same "
+                    f"entry, your liquidation would sit beyond it and the cover would work.")
+    return (f"{head} The nearest open contract is Kalshi {word} {price(k)}. Add margin until your liquidation price is "
+            f"{word} {price(limit)} and the cover will work.")
+
+
 def pick_cover(pos: Position, board: OddsBoard, buffer: float = 0.01) -> tuple[Cover | None, str]:
     """Contract that pays no later than the liquidation: for a long, the lowest 'below' strike that is still at least
     `buffer` above the liquidation price (Kalshi's smoothed index needs some room); mirror for a short.
@@ -342,8 +377,7 @@ def pick_cover(pos: Position, board: OddsBoard, buffer: float = 0.01) -> tuple[C
         ok = [r for r in rows if r.c.strike <= pos.liq_price * (1 - buffer) and r.c.strike > board.spot]
         ok.sort(key=lambda r: -r.c.strike)
     if not ok:
-        return None, ("Your liquidation price is too close to the current price: every Kalshi strike between them "
-                      "has already been crossed, or none exists. Lower the leverage or add margin.")
+        return None, _too_close_reason(pos, board, rows, buffer)
     r = ok[0]
     n = max(1, math.ceil(pos.margin_usd))                    # $1 payout per contract -> cover the margin at risk
     ask = r.c.ask or 0.0

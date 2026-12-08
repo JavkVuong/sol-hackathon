@@ -247,7 +247,7 @@ def odds(board, max_rows: int = 8) -> str:
     if fear is not None:
         word = ("more volatility than" if fear > 1.05 else "less volatility than" if fear < 0.95
                 else "about the same volatility as")
-        lines.append(f"🌡 Fear gauge {fear:.2f}× — Kalshi traders price {word} {a} has shown on "
+        lines.append(f"🌡️ Fear gauge {fear:.2f}× — Kalshi traders price {word} {a} has shown on "
                      f"Phoenix over the last 7 days.")
     lines.append("Kalshi = mid price of a $1 contract (= the crowd's probability). Perps = probability from Phoenix "
                  "price and volatility, no view on direction. Gap = Kalshi − Perps, in points. K-vol = volatility "
@@ -263,7 +263,7 @@ def cover(cv, reason: str, pos, board) -> str:
     dist = pos.liq_price / board.spot - 1
     est = " (estimate)" if pos.liq_is_estimate else " (from Phoenix)"
     tag = " · cross margin" if pos.cross else (f" {lev:.1f}×" if lev else "")
-    lines = [f"🛡 <b>Liquidation cover — {a} {pos.side}</b>{tag}",
+    lines = [f"🛡️ <b>Liquidation cover — {a} {pos.side}</b>{tag}",
              f"Entry {price(pos.entry)} · now {price(board.spot)} · liquidation {price(pos.liq_price)}{est}, "
              f"{pct(dist, 1)} from now",
              f"Loss if liquidated ≈ {usd(pos.margin_usd)} · position {usd(pos.notional_usd)} · {esc(pos.source)}"]

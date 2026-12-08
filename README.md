@@ -50,6 +50,21 @@ Cover: Kalshi "How low will SOL get in December?" — below $60.00
 Buy 200 × 55¢ = $110 + Kalshi fee $3.47 → pays $200 if triggered.
 ```
 
+#### What happened next (3 → 5 Dec 2026)
+
+On 3 Dec at 06:47 UTC the bot, running on our server, answered `/guard BTC long 10x 300`: entry $57,211, estimated
+liquidation $51,776, chance of liquidation before 31 Dec 52–55%, cover = Kalshi "below $52,500" at 54¢ (300 contracts,
+$162 + $5.22 fee, pays $300; only 71 contracts were offered at that price).
+
+- 09:00 UTC: Phoenix BTC traded below $52,500 (hourly low $52,178). Kalshi settled "below $52,500" **Yes**.
+- 12:00 UTC: Phoenix BTC traded below $51,776 (hourly low $50,857): the 10× long would have been liquidated, about three
+  hours after the cover had triggered.
+- Without cover the position loses $300. With it, about −$167 (−$300 − $167 + $300), before slippage on the contracts
+  beyond the first 71. BTC kept falling to $40,911 on 5 Dec.
+
+The same week Kalshi's SOL "below $60" settled Yes (4 Dec) — the strike `/guard SOL long 5x 200 71` had picked.
+One episode, not a track record; it shows the mechanism working end to end on live markets.
+
 Example (`/perp SOL`, trimmed, Phoenix and Hyperliquid numbers are live data from 3 Dec 2026):
 
 ```

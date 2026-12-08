@@ -100,7 +100,14 @@ def test_cover_long_and_short(board):
 
 def test_cover_refuses_when_liquidation_is_too_close(board):
     cv, why = pick_cover(manual_position("SOL", "long", 68, 40, 100), board)    # liq ~66.6, $65 is below it
-    assert cv is None and "too close" in why
+    assert cv is None and "No cover fits" in why
+    assert "below $65.00" in why and "17.1×" in why                  # the leverage at which $65 would work
+    lev = 17.0
+    cv, _ = pick_cover(manual_position("SOL", "long", 68, lev, 100), board)
+    assert cv is not None and cv.row.c.strike == 65                  # and it does
+    pos = manual_position("SOL", "long", 68, 40, 100)
+    pos.liq_is_estimate = False                                      # wallet position: advise margin, not leverage
+    assert "Add margin until your liquidation price is below $64.36" in pick_cover(pos, board)[1]
 
 
 def test_trader_state_schema():
