@@ -20,7 +20,7 @@ WARMING = "⏳ First data refresh is still running — try again in a minute."
 AGENT_OFF = "The paper agent is switched off on this bot (AGENT_ENABLED=false)."
 
 
-def build_app(settings, radar, store, post_init=None, post_shutdown=None, agent=None) -> Application:
+def build_app(settings, radar, store, post_init=None, post_shutdown=None, agent=None, desk=None) -> Application:
     b = Application.builder().token(settings.telegram_token)
     if post_init is not None:
         b = b.post_init(post_init)
@@ -103,6 +103,79 @@ def build_app(settings, radar, store, post_init=None, post_shutdown=None, agent=
             on = cid in set(store.subscribers())
             await send(update, f"Alerts are {'on' if on else 'off'}. Use /alerts on or /alerts off.")
 
+    async def odds(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not await gate(update):
+            return
+        if desk is None:
+            return
+        asset = (context.args[0] if context.args else "SOL")[:12]
+        try:
+            await send(update, await desk.odds_text(asset))
+        except Exception as e:
+            log.warning("odds %s failed: %s", asset, e)
+            await send(update, "Could not load Kalshi or Phoenix data right now — try again in a minute.")
+
+    async def guard(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not await gate(update):
+            return
+        if desk is None:
+            return
+        try:
+            for text in await desk.guard_texts([a[:64] for a in (context.args or [])][:5]):
+                await send(update, text)
+        except Exception as e:
+            log.warning("guard failed: %s", e)
+            await send(update, "Could not load Kalshi or Phoenix data right now — try again in a minute.")
+
+    async def watch(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        from .watch import MAX_WATCHES_PER_CHAT, normalize_spec, positions_for, risk_level
+
+        if not await gate(update) or desk is None:
+            return
+        cid = update.effective_chat.id
+        args = [a[:64] for a in (context.args or [])][:5]
+        mine = store.watches(cid)
+        if not args or args[0].lower() == "list":
+            if not mine:
+                await send(update, "No watches. Add one: /watch SOL long 5x 200 71 or /watch &lt;wallet&gt;")
+            else:
+                await send(update, "Watching:\n" + "\n".join(f"• {fmt.esc(s)}" for _, _, s in mine) +
+                           "\n/watch off to stop all.")
+            return
+        if args[0].lower() == "off":
+            n = store.remove_watches(cid)
+            await send(update, f"Stopped {n} watch(es).")
+            return
+        if len(mine) >= MAX_WATCHES_PER_CHAT:
+            await send(update, f"Max {MAX_WATCHES_PER_CHAT} watches per chat. /watch off to reset.")
+            return
+        try:
+            spot = None
+            if len(args) == 4:                                   # manual spec without entry: freeze today's price
+                spot = (await desk.board(args[0])).spot
+            spec = normalize_spec(args, spot)
+            positions = await positions_for(desk, spec)
+        except ValueError as e:
+            await send(update, fmt.esc(str(e)))
+            return
+        except Exception as e:
+            log.warning("watch add failed: %s", e)
+            await send(update, "Could not load Phoenix or Kalshi data right now — try again in a minute.")
+            return
+        if not positions:
+            await send(update, "Nothing to watch: no open Phoenix position with a liquidation price on an asset "
+                               "Kalshi covers.")
+            return
+        wid = store.add_watch(cid, spec)
+        lines = []
+        for p in positions:
+            level, prob, dist = risk_level(p, await desk.board(p.asset))
+            store.set_watch_level(wid, f"{p.asset}:{p.side}", level)
+            lines.append(f"• {fmt.esc(p.asset)} {p.side}: {('calm', 'watch', 'danger', 'critical')[level]} — "
+                         f"liquidation {fmt.price(p.liq_price)}, {fmt.pct(dist, 1, sign=False)} away")
+        await send(update, "👀 Watching (checked every 10 min; you hear from me only when risk goes up):\n" +
+                   "\n".join(lines))
+
     async def status(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if settings.owner_chat_id and str(update.effective_chat.id) != str(settings.owner_chat_id):
             return
@@ -147,19 +220,57 @@ def build_app(settings, radar, store, post_init=None, post_shutdown=None, agent=
 
     for name, fn in [("start", help_), ("help", help_), ("about", about), ("solperp", solperp), ("perp", perp),
                      ("spreads", spreads), ("tradfi", tradfi), ("alerts", alerts), ("status", status),
-                     ("track", track), ("journal", journal), ("lessons", lessons), ("review", review)]:
+                     ("track", track), ("journal", journal), ("lessons", lessons), ("review", review),
+                     ("odds", odds), ("guard", guard), ("watch", watch)]:
         app.add_handler(CommandHandler(name, fn))
     return app
 
 
-async def push_alerts(app: Application, settings, store, snap, agent=None) -> int:
-    """Send new alerts to subscribers (and the optional public channel). Returns how many alerts went out."""
+async def watch_loop(app: Application, desk, store, interval_s: float = 600):
+    """The agent: every `interval_s`, re-check every watched position and message only when risk rises."""
+    import asyncio
+
+    from .watch import check_all
+
+    async def deliver(chat_id, text):
+        try:
+            await app.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, link_preview_options=NO_PREVIEW)
+        except Forbidden:
+            store.remove_watches(chat_id)
+        except Exception as e:
+            log.warning("watch alert to %s failed: %s", chat_id, e)
+
+    while True:
+        try:
+            n = await check_all(desk, store, deliver)
+            if n:
+                log.info("watch: sent %d alert(s)", n)
+        except Exception as e:                                   # never let the agent die
+            log.warning("watch pass failed: %s", e)
+        await asyncio.sleep(interval_s)
+
+
+def seed_alerts(snap, store) -> int:
+    """Mark every gap that is already open at start-up as seen, so alerts are only about gaps that open later."""
+    n = 0
+    for g in snap.gaps:
+        for kind in g.flags:
+            if not store.recent_alert(g.key, kind, 1e6):
+                store.log_alert(g.key, kind, "seen at start-up")
+                n += 1
+    return n
+
+
+async def push_alerts(app: Application, settings, store, snap, agent=None) -> tuple[int, int]:
+    """Send new alerts to subscribers (and the optional public channel).
+    Returns (new gaps found, messages delivered)."""
     picks = pick_alerts(snap, store, settings.alert_max_per_cycle, settings.alert_cooldown_h)
     if not picks:
-        return 0
+        return 0, 0
     targets = list(store.subscribers())
     if settings.alert_chat_id:
         targets.append(settings.alert_chat_id)
+    delivered = 0
     for g, kind in picks:
         verdict = ""
         if agent is not None and kind == "FUNDING":
@@ -172,8 +283,9 @@ async def push_alerts(app: Application, settings, store, snap, agent=None) -> in
         for chat_id in targets:
             try:
                 await app.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, link_preview_options=NO_PREVIEW)
+                delivered += 1
             except Forbidden:                                   # user blocked the bot
                 store.unsubscribe(chat_id)
             except Exception as e:
                 log.warning("alert to %s failed: %s", chat_id, e)
-    return len(picks)
+    return len(picks), delivered

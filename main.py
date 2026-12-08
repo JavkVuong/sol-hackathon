@@ -1,9 +1,11 @@
-"""Solana Perps Radar — entry point.
+"""TouchGuard (liquidation odds and cover) + Solana Perps Radar — entry point.
 
-    python main.py            run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
-    python main.py --once     one refresh, print the overview and per-venue counts, then exit (no Telegram)
-    python main.py --agent-report   print the paper agent's trades and lessons from the database (no network)
-    python main.py --agent-sim [DAYS]   run the paper agent on SYNTHETIC data to show how it learns (no network)
+    python main.py                          run the Telegram bot (needs TELEGRAM_BOT_TOKEN in .env)
+    python main.py --once                   one refresh, print the overview and per-venue counts, then exit
+    python main.py --odds SOL               print the Perp Odds board for one asset (live Phoenix + Kalshi data)
+    python main.py --guard SOL long 5x 200  print the liquidation cover for a position (or --guard <wallet>)
+    python main.py --agent-report           print the paper agent's trades and lessons from the database
+    python main.py --agent-sim [DAYS]       run the paper agent on SYNTHETIC data to show how it learns
 """
 from __future__ import annotations
 
@@ -105,35 +107,64 @@ def agent_sim(days: float):
     print(f"Same start rules, never learning: {static.n} trades, {static.wins} won, net {money(static.net)}")
 
 
+def _plain(text: str) -> str:
+    import html
+    import re
+
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+async def odds_cli(args: list[str]):
+    from solperp.desk import OddsDesk
+
+    desk = OddsDesk()
+    if args and args[0] == "--guard":
+        for t in await desk.guard_texts(args[1:]):
+            print(_plain(t) + "\n")
+    else:
+        print(_plain(await desk.odds_text(args[1] if len(args) > 1 else "SOL")))
+
+
 def run_bot():
-    from solperp.bot import build_app, push_alerts
+    from solperp.bot import build_app, push_alerts, seed_alerts, watch_loop
+    from solperp.desk import OddsDesk
 
     s = Settings()
     if not s.telegram_token:
         sys.exit("TELEGRAM_BOT_TOKEN is missing in .env")
     radar, store = make_radar(s), Store(s.db_path)
     agent = make_agent(s)
+    desk = OddsDesk(radar=radar)
 
     async def post_init(application):
+        state = {"seeded": False}
+
         async def on_refresh(snap):
             if agent is not None:
                 try:
                     await agent.on_refresh(snap)
                 except Exception:                       # the radar and its alerts keep running whatever happens
                     log.exception("paper agent failed")
-            n = await push_alerts(application, s, store, snap, agent)
-            if n:
-                log.info("sent %d alert(s)", n)
+            if not state["seeded"]:                       # gaps already open at start-up are not news
+                state["seeded"] = True
+                log.info("alerts: %d gap(s) already open at start-up marked as seen", seed_alerts(snap, store))
+                return
+            new, delivered = await push_alerts(application, s, store, snap, agent)
+            if new:
+                log.info("alerts: %d new gap(s), %d message(s) delivered to %d subscriber(s)", new, delivered,
+                         len(store.subscribers()))
 
         application.bot_data["radar_task"] = asyncio.create_task(radar.run(on_refresh))
+        application.bot_data["watch_task"] = asyncio.create_task(watch_loop(application, desk, store))
 
     async def post_shutdown(application):
-        t = application.bot_data.get("radar_task")
-        if t:
-            t.cancel()
+        for name in ("radar_task", "watch_task"):
+            t = application.bot_data.get(name)
+            if t:
+                t.cancel()
         await radar.close()
 
-    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown, agent=agent)
+    app = build_app(s, radar, store, post_init=post_init, post_shutdown=post_shutdown, agent=agent, desk=desk)
     app.run_polling(drop_pending_updates=True)
 
 
@@ -145,5 +176,7 @@ if __name__ == "__main__":
     elif "--agent-sim" in sys.argv:
         rest = sys.argv[sys.argv.index("--agent-sim") + 1:]
         agent_sim(float(rest[0]) if rest and rest[0].replace(".", "", 1).isdigit() else 5)
+    elif len(sys.argv) > 1 and sys.argv[1] in ("--odds", "--guard"):
+        asyncio.run(odds_cli(sys.argv[1:]))
     else:
         run_bot()

@@ -206,22 +206,133 @@ def alert(g: Gap, kind: str, extra: str = "") -> str:
     return head + f"\nOI {usd(g.phx.oi_usd)} · vol {usd(g.phx.vol_usd)} · /perp {esc(g.phx.symbol)}{extra}\n{DISCLAIMER}"
 
 
-HELP = """🛰 <b>Solana Perps Radar</b>
-Compares perpetual futures on <b>Phoenix</b> (Solana) with Binance, Bybit, OKX, Bitget and Hyperliquid.
+def _when(ts: float, now: float) -> str:
+    d = (ts - now) / 86400
+    day = time.strftime("%b %d", time.gmtime(ts - 5 * 3600))          # Kalshi deadlines are US Eastern
+    return f"{day} ({d:.1f} days)" if d >= 1 else f"{day} ({d * 24:.0f}h)"
 
-/solperp — overview: biggest funding and price gaps
-/perp &lt;SYMBOL&gt; — one asset on every venue (e.g. /perp SOL, /perp NVDA, /perp GOLD)
-/spreads — funding gaps with fee-aware break-even time
-/tradfi — stocks, commodities and FX perps on Solana
-/alerts on|off — get a message when a large gap opens
-/track — the paper agent's open and closed paper trades, P&amp;L after fees
-/journal — its last closed trades and why the losers lost
-/lessons — the rules it changed, with the replay evidence
-/about — data sources and method
 
-Read-only market data. No wallets, no keys, no real trading: the agent trades on paper only."""
+def _prob(x) -> str:
+    if x is None:
+        return "  n/a"
+    if 0 < x < 0.005:
+        return "  <1%"
+    return f"{x * 100:4.0f}%"
+
+
+def _pts(x) -> str:
+    if x is None:
+        return "  n/a"
+    v = round(x * 100)
+    return f"{v:+5d}" if v else "    0"
+
+
+def odds(board, max_rows: int = 8) -> str:
+    """Kalshi one-touch prices next to the probability Phoenix's own volatility implies."""
+    a = esc(board.asset)
+    lines = [f"🎯 <b>{a} Perp Odds</b> — Kalshi one-touch vs Phoenix perps",
+             f"Phoenix {price(board.spot)} · Phoenix realized vol (7d) "
+             f"{'n/a' if board.vol is None else f'{board.vol * 100:.0f}%'} a year"]
+    for direction, q in (("down", "trade below"), ("up", "trade above")):
+        rows = board.side(direction)
+        if not rows:
+            continue
+        by_event: dict[str, list] = {}
+        for r in rows:
+            by_event.setdefault(r.c.event_ticker, []).append(r)
+        for ev_rows in by_event.values():
+            c0 = ev_rows[0].c
+            lines.append(f"\n<b>Will {a} {q}… before {_when(c0.close_ts, board.ts)}?</b>")
+            table = ["Strike    Kalshi Perps  Gap K-vol"]
+            for r in ev_rows[:max_rows]:
+                if r.touched:
+                    table.append(f"{price(r.c.strike):<9} already crossed on Phoenix")
+                    continue
+                kv = "  n/a" if r.kalshi_vol is None else f"{r.kalshi_vol * 100:4.0f}%"
+                table.append(f"{price(r.c.strike):<9} {_prob(r.c.mid)} {_prob(r.model_p)} {_pts(r.gap)} {kv}")
+            lines.append("<pre>" + esc("\n".join(table)) + "</pre>")
+    fear = board.fear()
+    if fear is not None:
+        word = ("more volatility than" if fear > 1.05 else "less volatility than" if fear < 0.95
+                else "about the same volatility as")
+        lines.append(f"🌡️ Fear gauge {fear:.2f}× — Kalshi traders price {word} {a} has shown on "
+                     f"Phoenix over the last 7 days.")
+    lines.append("Kalshi = mid price of a $1 contract (= the crowd's probability). Perps = probability from Phoenix "
+                 "price and volatility, no view on direction. Gap = Kalshi − Perps, in points. K-vol = volatility "
+                 "the Kalshi price implies.")
+    lines.append(f"/guard {a} long 5x 1000 — price liquidation cover for a position")
+    lines.append(DISCLAIMER_ODDS)
+    return "\n".join(lines)
+
+
+def cover(cv, reason: str, pos, board) -> str:
+    a = esc(pos.asset)
+    lev = pos.notional_usd / pos.margin_usd if pos.margin_usd and not pos.cross else None
+    dist = pos.liq_price / board.spot - 1
+    est = " (estimate)" if pos.liq_is_estimate else " (from Phoenix)"
+    tag = " · cross margin" if pos.cross else (f" {lev:.1f}×" if lev else "")
+    lines = [f"🛡️ <b>Liquidation cover — {a} {pos.side}</b>{tag}",
+             f"Entry {price(pos.entry)} · now {price(board.spot)} · liquidation {price(pos.liq_price)}{est}, "
+             f"{pct(dist, 1)} from now",
+             f"Loss if liquidated ≈ {usd(pos.margin_usd)} · position {usd(pos.notional_usd)} · {esc(pos.source)}"]
+    if cv is None:
+        lines.append("\n" + esc(reason))
+        return "\n".join(lines + [DISCLAIMER_ODDS])
+    c, r = cv.row.c, cv.row
+    word = "below" if c.direction == "down" else "above"
+    odds_bits = [f"Kalshi ≤{c.mid * 100:.0f}% (price of the {price(c.strike)} contract)"] if c.mid is not None else []
+    if cv.liq_p is not None:
+        odds_bits.append(f"Phoenix volatility {cv.liq_p * 100:.0f}% (at your exact liquidation price)")
+    if odds_bits:
+        lines.append(f"\n🎲 <b>Chance of liquidation before {_when(c.close_ts, board.ts)}</b>: " + " · ".join(odds_bits))
+    lines += [
+        f"\n<b>Cover:</b> Kalshi “{esc(c.title)}” — <b>{word} {price(c.strike)}</b>",
+        f"Pays $1 per contract if {a} trades {word} {price(c.strike)} at any time before {_when(c.close_ts, board.ts)}. "
+        f"Your liquidation needs {a} {word} {price(pos.liq_price)}, so it cannot happen without this paying first "
+        f"(the {pct(abs(c.strike / pos.liq_price - 1), 1, sign=False)} gap absorbs Kalshi's smoothed price index).",
+        f"Buy {cv.contracts} × {c.ask * 100:.0f}¢ = {usd(cv.cost)} + Kalshi fee ${cv.fee:.2f} → pays "
+        f"{usd(cv.payout)} if triggered.",
+        f"Cost of cover: {pct(cv.total / pos.margin_usd, 0, sign=False)} of the loss it covers.",
+    ]
+    if abs(c.strike / pos.liq_price - 1) > 0.05:
+        lines.append(f"ℹ️ Kalshi has no strike closer to your liquidation price, so this contract also pays in many "
+                     f"cases where you are not liquidated — that is part of what it costs.")
+    if cv.fair_cost is not None and r.model_p is not None:
+        diff = (c.ask - r.model_p) * 100
+        lines.append(f"Phoenix-vol fair price {r.model_p * 100:.0f}¢ → Kalshi asks "
+                     f"{abs(diff):.0f} points {'more' if diff > 0 else 'less'} than Phoenix's own volatility implies.")
+    if cv.thin:
+        lines.append(f"⚠️ Only {c.ask_size:.0f} contracts are offered at that price; a bigger order pays more.")
+    if pos.cross:
+        lines.append("⚠️ Cross margin: your liquidation price moves with your other positions. /watch keeps it "
+                     "checked.")
+    lines += ["⚠️ Cover lasts only until the contract's deadline. Buying Kalshi contracts on Solana goes through DFlow "
+              "and needs a Proof-verified wallet; not available in the US and some other countries.",
+              DISCLAIMER_ODDS]
+    return "\n".join(lines)
+
+
+DISCLAIMER_ODDS = "Market data and a pricing model, not financial advice."
+
+HELP = """🛡️ <b>TouchGuard</b> — liquidation odds and cover for Phoenix perps, priced by Kalshi
+
+/guard SOL long 5x 200 [ENTRY] — chance this position is liquidated before the Kalshi deadline, and the Kalshi contract that pays before the liquidation can happen (asset, long|short, leverage, margin in $)
+/guard &lt;WALLET&gt; — the same for every open Phoenix position of a Solana wallet (public data, no keys)
+/watch &lt;same as /guard&gt; — I re-check every 10 min and message you only when the risk rises · /watch list · /watch off
+/odds SOL — every Kalshi one-touch strike vs what Phoenix volatility implies, plus the fear gauge
+Assets: BTC, ETH, SOL, XRP, DOGE, BNB, HYPE, ZEC, NEAR, TON
+
+<b>Solana Perps Radar</b> (Phoenix vs Binance, Bybit, OKX, Bitget, Hyperliquid)
+/solperp — overview · /perp SOL — one asset on every venue · /spreads — funding gaps
+/tradfi — stock, commodity and FX perps on Solana · /alerts on|off · /about — sources and method
+
+<b>Paper agent</b> (funding carry, paper money only)
+/track — open and closed paper trades, P&amp;L after fees · /journal — last trades and why the losers lost · /lessons — the rules it changed
+
+Reads public data only. Never asks for keys, never trades real money. Not financial advice."""
 
 ABOUT = """<b>How it works</b>
+• TouchGuard: Kalshi one-touch contracts (public API) pay $1 if the price trades beyond a strike at any time before the deadline — the same event that liquidates a position. Probabilities come from Phoenix's price and 7-day volatility (driftless barrier model); liquidation prices from Phoenix's public trader state, or estimated from your leverage.
 • Phoenix stats from the public Phoenix API (perp-api.phoenix.trade), refreshed every ~90 s.
 • CEX prices and funding through ccxt (public endpoints only); Hyperliquid from its public info API.
 • Funding is converted to the same unit everywhere: % of notional per 8 hours. Phoenix and Hyperliquid charge hourly,
